@@ -1,0 +1,200 @@
+"""Tests for the website: upload -> check -> result page, limits, admin, stats, setup."""
+import os
+import re
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db, worker
+from app.config import settings
+from app.detector import FakeDetector
+from app.main import app
+
+ADMIN = ("admin", "test-admin-pw")
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as c:  # "with" runs start-up (creates the tables)
+        yield c
+
+
+def upload(client, path, ctype, consent=True, lang="en"):
+    with path.open("rb") as f:
+        return client.post("/check", files={"file": (path.name, f, ctype)},
+                           data={"consent": "1" if consent else "", "lang": lang},
+                           follow_redirects=False)
+
+
+def set_scores(monkeypatch, ai, df):
+    monkeypatch.setattr("app.worker.get_detector", lambda: FakeDetector(ai, df))
+
+
+def test_home_page_in_both_languages(client):
+    assert "Real or AI?" in client.get("/?lang=en").text
+    r = client.get("/?lang=ar")
+    assert 'dir="rtl"' in r.text and "حقيقي أم ذكاء اصطناعي" in r.text
+    # The phone's language is used when nothing was chosen yet
+    fresh = TestClient(app)
+    assert 'lang="ar"' in fresh.get("/", headers={"Accept-Language": "ar-KW,ar;q=0.9"}).text
+
+
+def test_image_check_end_to_end(client, jpeg, monkeypatch):
+    set_scores(monkeypatch, 0.97, 0.02)
+    r = upload(client, jpeg, "image/jpeg")
+    assert r.status_code == 303 and r.headers["location"].startswith("/r/")
+    page = client.get(r.headers["location"] + "?lang=en").text
+    assert "Likely AI-generated" in page and "No tool is 100% accurate" in page
+    ar = client.get(r.headers["location"] + "?lang=ar").text
+    assert "على الأرجح مُولّد" in ar
+
+    row = db.recent_requests()[0]
+    assert (row["kind"], row["status"], row["verdict"], row["is_repeat"]) == ("image", "done", "ai", 0)
+    assert row["media_path"] and os.path.exists(row["media_path"])  # kept for review
+    # Second check by the same visitor is marked as a repeat
+    upload(client, jpeg, "image/jpeg")
+    assert db.recent_requests()[0]["is_repeat"] == 1
+    # ...and both checks are listed on their home page
+    assert client.get("/").text.count("/r/") == 2
+
+
+def test_video_check(client, mp4, monkeypatch):
+    set_scores(monkeypatch, 0.02, 0.01)
+    r = upload(client, mp4, "video/mp4")
+    page = client.get(r.headers["location"] + "?lang=en").text
+    assert "Likely real" in page
+    assert db.recent_requests()[0]["kind"] == "video"
+
+
+def test_detector_failure_gives_unclear(client, jpeg, monkeypatch):
+    class Broken:
+        def check(self, path, kind):
+            raise RuntimeError("service down")
+    monkeypatch.setattr("app.worker.get_detector", lambda: Broken())
+    r = upload(client, jpeg, "image/jpeg")
+    assert "Unclear" in client.get(r.headers["location"] + "?lang=en").text
+    row = db.recent_requests()[0]
+    assert row["status"] == "failed" and "service down" in row["error"]
+
+
+def test_consent_and_file_type_and_size_rules(client, jpeg, tmp_path):
+    assert "tick the box" in upload(client, jpeg, "image/jpeg", consent=False).text
+    pdf = tmp_path / "doc.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    assert "only check photos" in upload(client, pdf, "application/pdf").text
+    big = tmp_path / "big.mp4"
+    big.write_bytes(b"0" * (6 * 1024 * 1024))  # MAX_MEDIA_MB is 5 in tests
+    r = upload(client, big, "video/mp4")
+    assert r.status_code == 400 and "too large" in r.text
+    assert not any(settings().media_dir.iterdir())  # nothing left on disk
+
+
+def test_daily_limit(client, jpeg, monkeypatch):
+    monkeypatch.setenv("DAILY_CHECK_LIMIT", "1")
+    settings.cache_clear()
+    assert upload(client, jpeg, "image/jpeg").status_code == 303
+    r = upload(client, jpeg, "image/jpeg")
+    assert r.status_code == 400 and "limit of free checks" in r.text
+
+
+def test_admin_needs_password(client):
+    assert client.get("/admin").status_code == 401
+    assert client.get("/admin", auth=("admin", "wrong")).status_code == 401
+    assert client.get("/admin", auth=ADMIN).status_code == 200
+
+
+def test_admin_review_shows_on_user_page(client, jpeg, monkeypatch):
+    set_scores(monkeypatch, 0.5, 0.1)
+    loc = upload(client, jpeg, "image/jpeg").headers["location"]
+    rid = db.recent_requests()[0]["id"]
+    page = client.get("/admin", auth=ADMIN).text
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+    assert f"/admin/media/{rid}" in page
+    assert client.get(f"/admin/media/{rid}", auth=ADMIN).status_code == 200
+
+    # Without the hidden token the form is rejected
+    bad = client.post(f"/admin/review/{rid}", auth=ADMIN, data={"verdict": "ai", "csrf": "x"})
+    assert bad.status_code == 403
+    ok = client.post(f"/admin/review/{rid}", auth=ADMIN, follow_redirects=False,
+                     data={"verdict": "ai", "note": "Found the original: made with Sora.", "csrf": csrf})
+    assert ok.status_code == 303
+    user_page = client.get(loc + "?lang=en").text
+    assert "Update from our review team" in user_page and "made with Sora" in user_page
+
+
+def test_stats_and_csv(client, jpeg, monkeypatch):
+    set_scores(monkeypatch, 0.97, 0.02)
+    upload(client, jpeg, "image/jpeg")
+    upload(client, jpeg, "image/jpeg")
+    other = TestClient(app)
+    with jpeg.open("rb") as f:
+        other.post("/check", files={"file": ("p.jpg", f, "image/jpeg")}, data={"consent": "1"})
+    t = db.totals()
+    assert (t["checks"], t["users_with_checks"], t["repeat_users"]) == (3, 2, 1)
+    day = db.daily_stats()[0]
+    assert (day["checks"], day["users"], day["new_users"], day["returning_users"], day["ai"]) == (3, 2, 2, 1, 3)
+    assert "came back" in client.get("/admin/stats", auth=ADMIN).text
+    csv_text = client.get("/admin/export.csv", auth=ADMIN).text
+    assert csv_text.splitlines()[0].startswith("id,channel,user_id")
+    assert len(csv_text.strip().splitlines()) == 4
+
+
+def test_media_deleted_after_review_window(client, jpeg, monkeypatch):
+    set_scores(monkeypatch, 0.5, 0.1)
+    upload(client, jpeg, "image/jpeg")
+    row = db.recent_requests()[0]
+    path = row["media_path"]
+    with db.connect() as c:  # pretend 25 hours have passed
+        past = (db.now_utc() - timedelta(hours=1)).isoformat()
+        c.execute("UPDATE reviews SET expires_at=?", (past,))
+    assert worker.purge_expired() == 1
+    assert not os.path.exists(path)
+    after = db.recent_requests()[0]
+    assert after["media_path"] is None and after["verdict"] == "unclear"  # log kept
+
+
+def test_privacy_page(client):
+    assert "deleted automatically within 24 hours" in client.get("/privacy?lang=en").text
+    assert "24 ساعة" in client.get("/privacy?lang=ar").text
+
+
+def test_setup_page_saves_keys_then_switches_off(client, monkeypatch, env):
+    monkeypatch.setenv("ALLOW_SETUP", "1")
+    monkeypatch.setenv("ADMIN_PASSWORD", "")
+    settings.cache_clear()
+    assert client.get("/setup").status_code == 200
+    short = client.post("/setup", data={"admin_password": "123", "sightengine_api_user": "u",
+                                        "sightengine_api_secret": "s"})
+    assert short.status_code == 400
+    r = client.post("/setup", follow_redirects=False, data={
+        "admin_password": "a-good-password", "sightengine_api_user": "user123",
+        "sightengine_api_secret": "secret456", "support_contact": "me@example.com"})
+    assert r.status_code == 303
+    saved = (env / ".env").read_text()
+    assert "SIGHTENGINE_API_USER=user123" in saved and "ADMIN_PASSWORD=a-good-password" in saved
+    assert settings().detector == "sightengine"
+    # Setup is now closed, and the new password works
+    assert client.get("/setup", follow_redirects=False).status_code == 303
+    assert client.get("/admin", auth=("admin", "a-good-password")).status_code == 200
+
+
+def test_signed_ai_content_credentials_win(client, jpeg, tmp_path, monkeypatch):
+    """A file with real C2PA credentials saying 'AI' is Likely AI even if the detector disagrees."""
+    from tests.c2pa_helpers import make_signed_ai_jpeg
+    signed = make_signed_ai_jpeg(jpeg, tmp_path / "signed.jpg")
+    set_scores(monkeypatch, 0.01, 0.01)  # detector says "real"
+    loc = upload(client, signed, "image/jpeg").headers["location"]
+    page = client.get(loc + "?lang=en").text
+    assert "Content Credentials say it was made with AI (by Test Org)" in page
+    row = db.recent_requests()[0]
+    assert row["verdict"] == "ai" and row["reason"] == "ai_c2pa" and row["c2pa_found"] == 1
+
+
+def test_camera_content_credentials_are_reported_but_not_ai(client, jpeg, tmp_path, monkeypatch):
+    from tests.c2pa_helpers import make_signed_ai_jpeg
+    signed = make_signed_ai_jpeg(jpeg, tmp_path / "cam.jpg", source_type="digitalCapture")
+    set_scores(monkeypatch, 0.02, 0.01)
+    loc = upload(client, signed, "image/jpeg").headers["location"]
+    page = client.get(loc + "?lang=en").text
+    assert "Likely real" in page and "contains Content Credentials (by Test Org)" in page

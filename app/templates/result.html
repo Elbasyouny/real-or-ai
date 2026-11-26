@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block head %}
+  {% if processing %}<meta http-equiv="refresh" content="3">{% endif %}
+  <meta name="robots" content="noindex">
+{% endblock %}
+{% block content %}
+{% if processing %}
+  <div class="card"><p style="margin:0">{{ t('checking_long') }}</p></div>
+{% else %}
+  <div class="card">
+    <p class="verdict v-{{ row['verdict'] }}">{{ verdict_text }}</p>
+    <p>{{ reason_text }}</p>
+    {% if c2pa_text %}<p class="muted">{{ c2pa_text }}</p>{% endif %}
+    <p class="muted">{{ t('disclaimer') }}</p>
+  </div>
+  {% if admin_verdict_text or row['admin_note'] %}
+  <div class="card">
+    <strong>{{ t('reviewer') }}</strong>
+    {% if admin_verdict_text %}<p class="verdict v-{{ row['admin_verdict'] }}">{{ admin_verdict_text }}</p>{% endif %}
+    {% if row['admin_note'] %}<p style="white-space:pre-wrap">{{ row['admin_note'] }}</p>{% endif %}
+  </div>
+  {% endif %}
+  <p class="muted">🔖 {{ t('save_link') }}</p>
+{% endif %}
+<p><a class="btn" href="/">{{ t('check_another') }}</a></p>
+{% endblock %}

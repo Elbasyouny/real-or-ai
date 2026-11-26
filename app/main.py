@@ -1,0 +1,324 @@
+"""
+The web server.
+
+Public pages
+  GET  /              upload page
+  POST /check         receive an upload, start the check, go to the result page
+  GET  /r/<token>     private result page (refreshes itself while checking)
+  GET  /privacy       privacy notice
+  GET  /setup         one-time setup page (only when ALLOW_SETUP=1 and no admin password yet)
+
+Admin pages (password protected, user name "admin")
+  GET  /admin             every check, with the media, scores and a review form
+  POST /admin/review/<id> save your own verdict (shown on the user's result page)
+  GET  /admin/stats       daily usage and repeat users
+  GET  /admin/export.csv  the full log as a spreadsheet file
+"""
+import csv
+import hashlib
+import hmac
+import io
+import logging
+import os
+import secrets
+import threading
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.templating import Jinja2Templates
+
+from . import db, texts, worker
+from .config import settings
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("app")
+
+BASE = Path(__file__).parent
+templates = Jinja2Templates(directory=BASE / "templates")
+
+IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+               "image/gif": ".gif", "image/avif": ".avif"}
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".3gp", ".mkv", ".avi"}
+PER_USER_DAILY_LIMIT = int(os.environ.get("PER_USER_DAILY_LIMIT", "20"))
+
+
+# ---------- start-up: create tables, start the hourly clean-up ----------
+
+def _cleanup_loop() -> None:
+    while True:
+        try:
+            n = worker.purge_expired()
+            if n:
+                log.info("Deleted %s expired media files", n)
+        except Exception:
+            log.exception("Clean-up failed")
+        time.sleep(600)  # every 10 minutes
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init()
+    settings().media_dir.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=_cleanup_loop, daemon=True).start()
+    yield
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+# ---------- helpers ----------
+
+def get_lang(request: Request) -> str:
+    """?lang=ar|en wins, then the saved cookie, then the phone's language."""
+    q = request.query_params.get("lang")
+    if q in ("ar", "en"):
+        return q
+    c = request.cookies.get("lang")
+    if c in ("ar", "en"):
+        return c
+    return "ar" if "ar" in request.headers.get("accept-language", "")[:5].lower() else "en"
+
+
+def get_uid(request: Request) -> tuple[str, bool]:
+    """Anonymous visitor id kept in a cookie. Returns (uid, is_new_cookie)."""
+    uid = request.cookies.get("uid", "")
+    if len(uid) == 32 and uid.isalnum():
+        return uid, False
+    return secrets.token_hex(16), True
+
+
+def render(request: Request, name: str, lang: str, uid: str | None = None,
+           new_uid: bool = False, status_code: int = 200, **ctx) -> HTMLResponse:
+    s = settings()
+    resp = templates.TemplateResponse(
+        request, name,
+        {"lang": lang, "dir": "rtl" if lang == "ar" else "ltr",
+         "t": lambda key, **kw: texts.ui(key, lang, **kw),
+         "vlabel": lambda key: texts.VERDICTS[key][lang],
+         "support": s.support_contact, "max_mb": s.max_media_mb, **ctx},
+        status_code=status_code,
+    )
+    resp.set_cookie("lang", lang, max_age=3600 * 24 * 365, samesite="lax")
+    if uid and new_uid:
+        resp.set_cookie("uid", uid, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
+    return resp
+
+
+def media_kind(upload: UploadFile) -> tuple[str | None, str]:
+    """Return ('image'|'video'|None, file extension)."""
+    ctype = (upload.content_type or "").lower()
+    ext = Path(upload.filename or "").suffix.lower()
+    if ctype in IMAGE_TYPES:
+        return "image", IMAGE_TYPES[ctype]
+    if ctype.startswith("video/") or ext in VIDEO_EXT:
+        return "video", ext if ext in VIDEO_EXT else ".mp4"
+    if ext in (".jpg", ".jpeg", ".png", ".webp"):
+        return "image", ext
+    return None, ext
+
+
+# ---------- public pages ----------
+
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request):
+    lang = get_lang(request)
+    uid, new = get_uid(request)
+    return render(request, "index.html", lang, uid, new, recent=db.user_recent(uid))
+
+
+@app.post("/check")
+async def check(request: Request, background: BackgroundTasks,
+                file: UploadFile | None = File(None), consent: str = Form(""),
+                lang: str = Form("en")):
+    lang = lang if lang in ("ar", "en") else "en"
+    uid, new = get_uid(request)
+    s = settings()
+
+    def error(key: str, **kw):
+        return render(request, "index.html", lang, uid, new, status_code=400,
+                      error=texts.ui(key, lang, **kw), recent=db.user_recent(uid))
+
+    if not file or not file.filename:
+        return error("need_file")
+    if not consent:
+        return error("need_consent")
+    kind, ext = media_kind(file)
+    db.touch_user(uid, lang)
+    if kind is None:
+        db.add_request(uid, "unsupported", "unsupported")
+        return error("unsupported")
+    if db.checks_today() >= s.daily_check_limit:
+        db.add_request(uid, kind, "limited")
+        return error("limit")
+    if db.user_checks_today(uid) >= PER_USER_DAILY_LIMIT:
+        db.add_request(uid, kind, "limited")
+        return error("user_limit")
+
+    # Save the upload to disk, stopping if it is too big
+    token = secrets.token_urlsafe(16)
+    path = s.media_dir / f"{token}{ext}"
+    max_bytes = s.max_media_mb * 1024 * 1024
+    size = 0
+    with path.open("wb") as out:
+        while chunk := await file.read(1024 * 1024):
+            size += len(chunk)
+            if size > max_bytes:
+                break
+            out.write(chunk)
+    if size > max_bytes:
+        path.unlink(missing_ok=True)
+        db.add_request(uid, kind, "too_big")
+        return error("too_big", mb=s.max_media_mb)
+
+    request_id = db.add_request(uid, kind, "processing", token=token)
+    background.add_task(worker.process, request_id, path, kind)
+    resp = RedirectResponse(f"/r/{token}", status_code=303)
+    if new:
+        resp.set_cookie("uid", uid, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
+    return resp
+
+
+@app.get("/r/{token}", response_class=HTMLResponse)
+def result(request: Request, token: str):
+    lang = get_lang(request)
+    row = db.get_by_token(token)
+    if not row:
+        return render(request, "index.html", lang, status_code=404,
+                      error=texts.ui("not_found", lang), recent=[])
+    ctx = {"row": row, "processing": row["status"] == "processing"}
+    if row["verdict"]:
+        ctx["verdict_text"] = texts.VERDICTS[row["verdict"]][lang]
+        ctx["reason_text"] = texts.reason_text(row["reason"], lang, row["c2pa_by"])
+        if row["c2pa_found"] and row["reason"] != "ai_c2pa":
+            ctx["c2pa_text"] = texts.c2pa_text(lang, row["c2pa_by"])
+    if row["admin_verdict"] or row["admin_note"]:
+        ctx["admin_verdict_text"] = texts.VERDICTS.get(row["admin_verdict"] or "", {}).get(lang, "")
+    return render(request, "result.html", lang, **ctx)
+
+
+@app.get("/privacy", response_class=HTMLResponse)
+def privacy(request: Request):
+    return render(request, "privacy.html", get_lang(request))
+
+
+@app.get("/health", response_class=PlainTextResponse)
+def health():
+    return "ok"
+
+
+# ---------- one-time setup (lets you enter keys from your phone) ----------
+
+def setup_allowed() -> bool:
+    return os.environ.get("ALLOW_SETUP") == "1" and not settings().admin_password
+
+
+def save_env(values: dict[str, str]) -> None:
+    """Write settings into the local .env file (never into code) and apply them now."""
+    env_file = Path(os.environ.get("ENV_FILE", ".env"))
+    lines = env_file.read_text(encoding="utf-8").splitlines() if env_file.exists() else []
+    keep = [ln for ln in lines if ln.split("=", 1)[0].strip() not in values]
+    keep += [f"{k}={v}" for k, v in values.items()]
+    env_file.write_text("\n".join(keep) + "\n", encoding="utf-8")
+    os.environ.update(values)
+    settings.cache_clear()
+
+
+@app.get("/setup", response_class=HTMLResponse)
+def setup_page(request: Request):
+    if not setup_allowed():
+        return RedirectResponse("/admin", status_code=303)
+    return render(request, "setup.html", "en")
+
+
+@app.post("/setup", response_class=HTMLResponse)
+def setup_save(request: Request, admin_password: str = Form(""),
+               sightengine_api_user: str = Form(""), sightengine_api_secret: str = Form(""),
+               support_contact: str = Form("")):
+    if not setup_allowed():
+        return RedirectResponse("/admin", status_code=303)
+    error = None
+    if len(admin_password) < 8:
+        error = "The admin password must be at least 8 characters."
+    elif not sightengine_api_user.strip() or not sightengine_api_secret.strip():
+        error = "Please paste both the Sightengine API user and API secret."
+    if error:
+        return render(request, "setup.html", "en", error=error, status_code=400)
+    values = {
+        "SIGHTENGINE_API_USER": sightengine_api_user.strip(),
+        "SIGHTENGINE_API_SECRET": sightengine_api_secret.strip(),
+        "DETECTOR": "sightengine",
+        "ADMIN_PASSWORD": admin_password,
+    }
+    if support_contact.strip():
+        values["SUPPORT_CONTACT"] = support_contact.strip()
+    save_env(values)
+    log.info("Setup completed from the web page")
+    return RedirectResponse("/admin", status_code=303)
+
+
+# ---------- admin ----------
+
+security = HTTPBasic()
+
+
+def admin(creds: HTTPBasicCredentials = Depends(security)) -> None:
+    pw = settings().admin_password
+    ok = bool(pw) and creds.username == "admin" and secrets.compare_digest(
+        creds.password.encode(), pw.encode())
+    if not ok:
+        raise HTTPException(401, "Wrong user name or password",
+                            headers={"WWW-Authenticate": "Basic"})
+
+
+def csrf_token() -> str:
+    """Hidden form value that stops other websites from submitting admin forms."""
+    key = (settings().admin_password + "|csrf").encode()
+    return hmac.new(key, b"admin-forms", hashlib.sha256).hexdigest()[:32]
+
+
+@app.get("/admin", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_home(request: Request):
+    return render(request, "admin.html", "en", rows=db.recent_requests(100),
+                  today=db.checks_today(), limit=settings().daily_check_limit,
+                  csrf=csrf_token(), verdicts=texts.VERDICTS)
+
+
+@app.get("/admin/media/{request_id}", dependencies=[Depends(admin)])
+def admin_media(request_id: int):
+    review = db.get_review(request_id)
+    if not review or not review["media_path"] or not Path(review["media_path"]).exists():
+        raise HTTPException(404, "Media already deleted")
+    return FileResponse(review["media_path"], headers={"Cache-Control": "no-store"})
+
+
+@app.post("/admin/review/{request_id}", dependencies=[Depends(admin)])
+def admin_review(request_id: int, verdict: str = Form(""), note: str = Form(""),
+                 csrf: str = Form("")):
+    if not secrets.compare_digest(csrf, csrf_token()):
+        raise HTTPException(403, "Bad form token")
+    if verdict not in ("", "ai", "real", "unclear"):
+        raise HTTPException(400, "Bad verdict")
+    db.update_request(request_id, admin_verdict=verdict or None, admin_note=note.strip()[:1000] or None,
+                      admin_sent_at=db.now_utc().isoformat())
+    return RedirectResponse(f"/admin#r{request_id}", status_code=303)
+
+
+@app.get("/admin/stats", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_stats(request: Request):
+    return render(request, "stats.html", "en", days=db.daily_stats(30), totals=db.totals())
+
+
+@app.get("/admin/export.csv", dependencies=[Depends(admin)])
+def admin_export():
+    rows = db.all_requests()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(rows[0].keys() if rows else ["id"])
+    for r in rows:
+        w.writerow(list(r))
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=checks.csv"})

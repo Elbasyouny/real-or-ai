@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.pytest_cache/
+# secrets and data never go to GitHub
+.env
+data/
+*.log

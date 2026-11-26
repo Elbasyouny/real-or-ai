@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2 style="margin-top:0">One-time setup</h2>
+  <p class="muted">These values are saved on your PC in a private settings file (.env), not in the code.
+    This page switches itself off after you save.</p>
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+  <form method="post" action="/setup" autocomplete="off">
+    <p><label>Choose an admin password (8+ characters)<br>
+      <input name="admin_password" type="password" required minlength="8" style="width:100%;padding:10px"></label></p>
+    <p><label>Sightengine API user<br>
+      <input name="sightengine_api_user" required style="width:100%;padding:10px"></label></p>
+    <p><label>Sightengine API secret<br>
+      <input name="sightengine_api_secret" type="password" required style="width:100%;padding:10px"></label></p>
+    <p><label>Support contact shown to users (e.g. an email) — optional<br>
+      <input name="support_contact" style="width:100%;padding:10px"></label></p>
+    <button class="btn wide" type="submit">Save</button>
+  </form>
+  <p class="muted">After saving, your browser will ask for a login: user name <b>admin</b> and the password you chose.</p>
+</div>
+{% endblock %}

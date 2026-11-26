@@ -1,0 +1,96 @@
+"""
+Settings for the bot.
+
+Every secret (API keys, passwords) comes from ENVIRONMENT VARIABLES, never from
+the code. On your PC they are read from a file called `.env` (which is never
+uploaded to GitHub). On Render you type them into the "Environment" page.
+See `.env.example` for the full list with explanations.
+"""
+import os
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()  # load .env if it exists (local development only)
+
+
+def _str(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+def _float(name: str, default: float) -> float:
+    return float(_str(name, str(default)))
+
+
+def _int(name: str, default: int) -> int:
+    return int(_str(name, str(default)))
+
+
+@dataclass(frozen=True)
+class Settings:
+    # Public address of this server, e.g. https://real-or-ai.onrender.com
+    public_base_url: str
+    # Folder for the database and the temporary media files
+    data_dir: Path
+
+    # Which WhatsApp provider to use: "twilio" (now) or "fake" (for tests).
+    # Later a "meta" provider can be added in messaging.py.
+    messaging_provider: str
+    twilio_account_sid: str
+    twilio_auth_token: str
+    twilio_whatsapp_from: str  # e.g. whatsapp:+14155238886 (the sandbox number)
+
+    # Which detector to use: "sightengine" (real) or "fake" (for tests)
+    detector: str
+    sightengine_api_user: str
+    sightengine_api_secret: str
+
+    admin_password: str     # password for the /admin page (user name: admin)
+    user_id_secret: str     # secret used to turn phone numbers into anonymous IDs
+    support_contact: str    # how users can reach a human, e.g. an email address
+
+    daily_check_limit: int  # budget guard: max checks per day (Kuwait time)
+    review_hours: int       # how long media is kept for manual review, then deleted
+    max_media_mb: int       # biggest file we accept
+    video_frames: int       # how many frames we sample from each video
+
+    ai_threshold: float     # score at or above this => "Likely AI"
+    real_threshold: float   # all scores at or below this => "Likely real"
+
+    ffmpeg_path: str        # the ffmpeg program (used to grab frames from videos)
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "bot.db"
+
+    @property
+    def media_dir(self) -> Path:
+        return self.data_dir / "media"
+
+
+@lru_cache
+def settings() -> Settings:
+    """Read all settings once. Tests call `settings.cache_clear()` to re-read."""
+    return Settings(
+        public_base_url=_str("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/"),
+        data_dir=Path(_str("DATA_DIR", "./data")),
+        messaging_provider=_str("MESSAGING_PROVIDER", "twilio").lower(),
+        twilio_account_sid=_str("TWILIO_ACCOUNT_SID"),
+        twilio_auth_token=_str("TWILIO_AUTH_TOKEN"),
+        twilio_whatsapp_from=_str("TWILIO_WHATSAPP_FROM", "whatsapp:+14155238886"),
+        detector=_str("DETECTOR", "sightengine").lower(),
+        sightengine_api_user=_str("SIGHTENGINE_API_USER"),
+        sightengine_api_secret=_str("SIGHTENGINE_API_SECRET"),
+        admin_password=_str("ADMIN_PASSWORD"),
+        user_id_secret=_str("USER_ID_SECRET"),
+        support_contact=_str("SUPPORT_CONTACT", ""),
+        daily_check_limit=_int("DAILY_CHECK_LIMIT", 150),
+        review_hours=_int("REVIEW_HOURS", 24),
+        max_media_mb=_int("MAX_MEDIA_MB", 16),
+        video_frames=_int("VIDEO_FRAMES", 3),
+        ai_threshold=_float("AI_THRESHOLD", 0.85),
+        real_threshold=_float("REAL_THRESHOLD", 0.15),
+        ffmpeg_path=_str("FFMPEG_PATH", "ffmpeg"),
+    )

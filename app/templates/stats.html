@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block style %}
+  main { max-width:900px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .tile b { display:block; font-size:26px; }
+  .scroll { overflow-x:auto; }
+  table.t { border-collapse:collapse; width:100%; font-size:14px; }
+  table.t th, table.t td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:end; white-space:nowrap; }
+  table.t th:first-child, table.t td:first-child { text-align:start; }
+{% endblock %}
+{% block content %}
+<h2>Admin · stats</h2>
+<p><a href="/admin">← Back to checks</a> · <a href="/admin/export.csv">⬇️ Download CSV</a></p>
+<div class="tiles">
+  <div class="tile"><b>{{ totals['checks'] }}</b>checks</div>
+  <div class="tile"><b>{{ totals['users_with_checks'] }}</b>people who checked</div>
+  <div class="tile"><b>{{ totals['repeat_users'] }}</b>came back (2+ checks)</div>
+  <div class="tile"><b>{{ totals['repeat_users_other_day'] }}</b>came back on another day</div>
+  <div class="tile"><b>{{ totals['links'] }}</b>sent a link</div>
+  <div class="tile"><b>{{ totals['admin_followups'] }}</b>reviewed by you</div>
+</div>
+<h3>Last 30 days (Kuwait time)</h3>
+<div class="scroll">
+<table class="t">
+  <tr><th>Day</th><th>Checks</th><th>People</th><th>New</th><th>Returning</th><th>Videos</th>
+      <th>AI</th><th>Real</th><th>Unclear</th><th>Refused (limit)</th></tr>
+  {% for d in days %}
+  <tr><td>{{ d['day'] }}</td><td>{{ d['checks'] }}</td><td>{{ d['users'] }}</td><td>{{ d['new_users'] }}</td>
+      <td>{{ d['returning_users'] }}</td><td>{{ d['videos'] }}</td><td>{{ d['ai'] }}</td><td>{{ d['real'] }}</td>
+      <td>{{ d['unclear'] }}</td><td>{{ d['refused_limit'] }}</td></tr>
+  {% else %}
+  <tr><td colspan="10">No data yet.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<p>{{ t('tagline') }}</p>
+
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+
+<form class="card" method="post" action="/check" enctype="multipart/form-data"
+      onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='{{ t('processing') }}';">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  <p style="margin-top:0"><strong>{{ t('choose') }}</strong></p>
+  <input type="file" name="file" accept="image/*,video/*" required>
+  <p class="muted">{{ t('limits', mb=max_mb) }}</p>
+  <label class="check">
+    <input type="checkbox" name="consent" value="1" required>
+    <span>{{ t('consent') }} <a href="/privacy">{{ t('privacy') }}</a></span>
+  </label>
+  <button class="btn wide" type="submit">{{ t('submit') }}</button>
+</form>
+
+<p class="muted">💡 {{ t('link_tip') }}</p>
+
+{% if recent %}
+<div class="card">
+  <strong>{{ t('your_checks') }}</strong>
+  <ul class="list">
+    {% for r in recent %}
+    <li><a href="/r/{{ r['token'] }}">{{ t(r['kind']) if r['kind'] in ('image','video') else r['kind'] }}</a>
+      · <span class="muted">{{ r['created_at'][:16].replace('T',' ') }} UTC</span>
+      {% if r['verdict'] %} · <span class="v-{{ r['verdict'] }}">{{ vlabel(r['verdict']) }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

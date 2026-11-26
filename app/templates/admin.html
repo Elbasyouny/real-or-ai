@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block style %}
+  main { max-width:900px; }
+  .row { display:grid; grid-template-columns: 160px 1fr; gap:14px; }
+  @media (max-width:600px) { .row { grid-template-columns: 1fr; } }
+  .media img, .media video { width:100%; border-radius:10px; background:#000; }
+  .gone { padding:30px 8px; text-align:center; border:1px dashed var(--line); border-radius:10px; }
+  table.kv td { padding:2px 8px 2px 0; vertical-align:top; font-size:14px; }
+  select, textarea { width:100%; padding:8px; font:inherit; border-radius:8px; border:1px solid var(--line);
+                     background:var(--bg); color:var(--ink); }
+{% endblock %}
+{% block content %}
+<h2>Admin · checks</h2>
+<p><a href="/admin/stats">📊 Daily stats &amp; repeat users</a> · <a href="/admin/export.csv">⬇️ Download CSV</a></p>
+<p class="muted">Today (Kuwait time): {{ today }} / {{ limit }} checks used. Media is deleted automatically after the review window.</p>
+
+{% for r in rows %}
+<div class="card" id="r{{ r['id'] }}">
+  <div class="row">
+    <div class="media">
+      {% if r['media_path'] and r['token'] %}
+        {% if r['kind'] == 'video' %}
+          <video src="/admin/media/{{ r['id'] }}" controls playsinline preload="metadata"></video>
+        {% else %}
+          <img src="/admin/media/{{ r['id'] }}" alt="submission {{ r['id'] }}" loading="lazy">
+        {% endif %}
+      {% else %}
+        <div class="gone muted">{{ r['kind'] }}<br>(no media)</div>
+      {% endif %}
+    </div>
+    <div>
+      <table class="kv">
+        <tr><td class="muted">#</td><td>{{ r['id'] }} · {{ r['channel'] }} · {{ r['created_at'][:19].replace('T',' ') }} UTC</td></tr>
+        <tr><td class="muted">User</td><td>{{ r['user_id'][:8] }}… {% if r['is_repeat'] %}(returning){% else %}(first check){% endif %}</td></tr>
+        <tr><td class="muted">Status</td><td>{{ r['status'] }}</td></tr>
+        {% if r['verdict'] %}
+        <tr><td class="muted">Auto</td><td class="v-{{ r['verdict'] }}"><b>{{ verdicts[r['verdict']]['en'] }}</b> ({{ r['reason'] }})</td></tr>
+        <tr><td class="muted">Scores</td><td>AI-generated {{ '%.2f'|format(r['ai_score']) if r['ai_score'] is not none else '–' }}
+            · deepfake {{ '%.2f'|format(r['deepfake_score']) if r['deepfake_score'] is not none else '–' }}</td></tr>
+        <tr><td class="muted">C2PA</td><td>{{ r['c2pa'] }}</td></tr>
+        {% endif %}
+        {% if r['error'] %}<tr><td class="muted">Error</td><td>{{ r['error'] }}</td></tr>{% endif %}
+        {% if r['token'] %}<tr><td class="muted">User page</td><td><a href="/r/{{ r['token'] }}" target="_blank">open</a></td></tr>{% endif %}
+      </table>
+      {% if r['token'] and r['status'] in ('done','failed') %}
+      <form method="post" action="/admin/review/{{ r['id'] }}" style="margin-top:10px">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <select name="verdict">
+          <option value="">— your verdict (optional) —</option>
+          {% for key in ('ai','real','unclear') %}
+          <option value="{{ key }}" {{ 'selected' if r['admin_verdict']==key }}>{{ verdicts[key]['en'] }}</option>
+          {% endfor %}
+        </select>
+        <textarea name="note" rows="2" placeholder="Note for the user (shown on their result page, write in their language)" style="margin-top:6px">{{ r['admin_note'] or '' }}</textarea>
+        <button class="btn" type="submit" style="margin-top:6px;padding:8px 14px;font-size:15px">
+          {{ 'Update review' if r['admin_sent_at'] else 'Save review' }}</button>
+        {% if r['lang'] %}<span class="muted">User's language: {{ r['lang'] }}</span>{% endif %}
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% else %}
+<p>No checks yet.</p>
+{% endfor %}
+{% endblock %}

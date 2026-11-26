@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="{{ lang }}" dir="{{ dir }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ t('title') }}</title>
+  {% block head %}{% endblock %}
+  <style>
+    :root { --bg:#f6f7f9; --card:#fff; --ink:#16181d; --muted:#5d6470; --line:#e3e6eb;
+            --accent:#1f6feb; --ai:#c62828; --real:#2e7d32; --unclear:#b26a00; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#0f1115; --card:#181b21; --ink:#e9ecf1; --muted:#9aa3af; --line:#2a2f38;
+              --accent:#4c8dff; --ai:#ef5350; --real:#66bb6a; --unclear:#ffb74d; }
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink);
+           font:16px/1.55 system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif; }
+    main { max-width:640px; margin:0 auto; padding:20px 16px 48px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    header a.home { color:var(--ink); text-decoration:none; font-weight:700; font-size:20px; }
+    .langs a { color:var(--muted); text-decoration:none; padding:4px 8px; border-radius:6px; }
+    .langs a.on { background:var(--card); color:var(--ink); border:1px solid var(--line); }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px;
+            padding:18px; margin:16px 0; }
+    .muted { color:var(--muted); font-size:14px; }
+    .btn { display:inline-block; background:var(--accent); color:#fff; border:0; border-radius:10px;
+           padding:12px 20px; font-size:17px; font-weight:600; text-decoration:none; cursor:pointer; }
+    .btn.wide { width:100%; }
+    input[type=file] { width:100%; padding:14px; border:2px dashed var(--line); border-radius:12px;
+                       background:var(--bg); color:var(--ink); font-size:15px; }
+    label.check { display:flex; gap:10px; align-items:flex-start; margin:14px 0; font-size:15px; }
+    label.check input { width:20px; height:20px; margin-top:2px; flex:none; }
+    .error { background:#fdecea; color:#8a1c1c; border-radius:10px; padding:12px; }
+    .verdict { font-size:22px; font-weight:700; margin:0 0 6px; }
+    .v-ai { color:var(--ai); } .v-real { color:var(--real); } .v-unclear { color:var(--unclear); }
+    ul.list { list-style:none; padding:0; margin:0; }
+    ul.list li { padding:8px 0; border-top:1px solid var(--line); }
+    ul.list li:first-child { border-top:0; }
+    footer { margin-top:28px; text-align:center; }
+    footer a { color:var(--muted); }
+    {% block style %}{% endblock %}
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="home" href="/">{{ t('title') }}</a>
+    <nav class="langs">
+      <a href="?lang=ar" class="{{ 'on' if lang=='ar' }}">العربية</a>
+      <a href="?lang=en" class="{{ 'on' if lang=='en' }}">English</a>
+    </nav>
+  </header>
+  {% block content %}{% endblock %}
+  <footer class="muted">
+    <a href="/privacy">{{ t('privacy') }}</a>{% if support %} · {{ t('contact', support=support) }}{% endif %}
+  </footer>
+</main>
+</body>
+</html>

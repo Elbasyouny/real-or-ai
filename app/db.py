@@ -1,0 +1,290 @@
+"""
+The log database (a single SQLite file - no database server needed).
+
+Three tables:
+  users     - one row per person, keyed by an ANONYMOUS id (never the phone number)
+  requests  - one row per message that asked for something (the demand log)
+  reviews   - temporary rows that let you review a check and reply to the user.
+              They hold the phone number and the media file path, and are
+              DELETED (with the media file) after REVIEW_HOURS.
+"""
+import hashlib
+import hmac
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+
+from .config import settings
+
+KUWAIT = timezone(timedelta(hours=3))  # Kuwait is UTC+3 all year (no daylight saving)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    user_id     TEXT PRIMARY KEY,
+    first_seen  TEXT NOT NULL,
+    last_seen   TEXT NOT NULL,      -- last message FROM the user (WhatsApp 24h window)
+    lang        TEXT,               -- 'ar', 'en' or NULL (unknown -> reply in both)
+    opted_out   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS requests (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    msg_id         TEXT UNIQUE,     -- provider message id (stops double-processing)
+    token          TEXT UNIQUE,     -- random id used in the private result link /r/<token>
+    channel        TEXT NOT NULL DEFAULT 'web',  -- web / whatsapp
+    user_id        TEXT NOT NULL,
+    created_at     TEXT NOT NULL,   -- UTC time
+    day            TEXT NOT NULL,   -- date in Kuwait time, for daily stats
+    kind           TEXT NOT NULL,   -- image / video / link / unsupported
+    status         TEXT NOT NULL,   -- processing / done / failed / limited / too_big
+    is_repeat      INTEGER NOT NULL DEFAULT 0,  -- had this user checked something before?
+    verdict        TEXT,            -- ai / real / unclear
+    reason         TEXT,
+    ai_score       REAL,
+    deepfake_score REAL,
+    c2pa           TEXT,            -- short summary of Content Credentials
+    c2pa_found     INTEGER NOT NULL DEFAULT 0,
+    c2pa_by        TEXT,            -- who signed the credentials, e.g. OpenAI
+    error          TEXT,
+    admin_verdict  TEXT,
+    admin_note     TEXT,
+    admin_sent_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS reviews (
+    request_id  INTEGER PRIMARY KEY,
+    phone       TEXT,               -- only for WhatsApp (web users have no phone number)
+    media_path  TEXT,
+    media_type  TEXT,
+    expires_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_requests_day ON requests(day);
+CREATE INDEX IF NOT EXISTS idx_requests_user ON requests(user_id);
+"""
+
+CHECK_KINDS = ("image", "video")
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def kuwait_day(dt: datetime | None = None) -> str:
+    return (dt or now_utc()).astimezone(KUWAIT).strftime("%Y-%m-%d")
+
+
+@contextmanager
+def connect():
+    s = settings()
+    s.data_dir.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(s.db_path, timeout=15)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init() -> None:
+    with connect() as c:
+        c.execute("PRAGMA journal_mode=WAL")
+        c.executescript(SCHEMA)
+
+
+def anonymous_id(phone: str) -> str:
+    """Turn a phone number into a stable anonymous id (can't be reversed)."""
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    key = settings().user_id_secret.encode()
+    return hmac.new(key, digits.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+# ---------- users ----------
+
+def touch_user(user_id: str, lang: str | None) -> tuple[sqlite3.Row, bool]:
+    """Record that a user messaged us. Returns (user_row, is_new_user)."""
+    ts = now_utc().isoformat()
+    with connect() as c:
+        row = c.execute("SELECT * FROM users WHERE user_id=?", (user_id,)).fetchone()
+        is_new = row is None
+        if is_new:
+            c.execute(
+                "INSERT INTO users(user_id, first_seen, last_seen, lang) VALUES (?,?,?,?)",
+                (user_id, ts, ts, lang),
+            )
+        else:
+            # Only overwrite the language when this message actually told us one
+            c.execute(
+                "UPDATE users SET last_seen=?, lang=COALESCE(?, lang) WHERE user_id=?",
+                (ts, lang, user_id),
+            )
+        row = c.execute("SELECT * FROM users WHERE user_id=?", (user_id,)).fetchone()
+    return row, is_new
+
+
+def set_opt_out(user_id: str, value: bool) -> None:
+    with connect() as c:
+        c.execute("UPDATE users SET opted_out=? WHERE user_id=?", (int(value), user_id))
+
+
+def get_user(user_id: str):
+    with connect() as c:
+        return c.execute("SELECT * FROM users WHERE user_id=?", (user_id,)).fetchone()
+
+
+# ---------- requests ----------
+
+def message_seen(msg_id: str) -> bool:
+    with connect() as c:
+        return c.execute("SELECT 1 FROM requests WHERE msg_id=?", (msg_id,)).fetchone() is not None
+
+
+def checks_today() -> int:
+    with connect() as c:
+        return c.execute(
+            "SELECT COUNT(*) FROM requests WHERE day=? AND kind IN ('image','video') "
+            "AND status != 'limited'",
+            (kuwait_day(),),
+        ).fetchone()[0]
+
+
+def user_checks_today(user_id: str) -> int:
+    with connect() as c:
+        return c.execute(
+            "SELECT COUNT(*) FROM requests WHERE day=? AND user_id=? AND kind IN ('image','video') "
+            "AND status != 'limited'",
+            (kuwait_day(), user_id),
+        ).fetchone()[0]
+
+
+def add_request(user_id: str, kind: str, status: str, msg_id: str | None = None,
+                token: str | None = None, channel: str = "web") -> int:
+    now = now_utc()
+    with connect() as c:
+        prior = c.execute(
+            "SELECT COUNT(*) FROM requests WHERE user_id=? AND kind IN ('image','video')",
+            (user_id,),
+        ).fetchone()[0]
+        cur = c.execute(
+            "INSERT INTO requests(msg_id, token, channel, user_id, created_at, day, kind, status, "
+            "is_repeat) VALUES (?,?,?,?,?,?,?,?,?)",
+            (msg_id, token, channel, user_id, now.isoformat(), kuwait_day(now), kind, status,
+             int(prior > 0)),
+        )
+        return cur.lastrowid
+
+
+def get_by_token(token: str):
+    with connect() as c:
+        return c.execute("SELECT * FROM requests WHERE token=?", (token,)).fetchone()
+
+
+def user_recent(user_id: str, limit: int = 10):
+    with connect() as c:
+        return c.execute(
+            "SELECT * FROM requests WHERE user_id=? AND token IS NOT NULL "
+            "ORDER BY id DESC LIMIT ?", (user_id, limit),
+        ).fetchall()
+
+
+def update_request(request_id: int, **fields) -> None:
+    if not fields:
+        return
+    cols = ", ".join(f"{k}=?" for k in fields)
+    with connect() as c:
+        c.execute(f"UPDATE requests SET {cols} WHERE id=?", (*fields.values(), request_id))
+
+
+def get_request(request_id: int):
+    with connect() as c:
+        return c.execute("SELECT * FROM requests WHERE id=?", (request_id,)).fetchone()
+
+
+def recent_requests(limit: int = 100):
+    with connect() as c:
+        return c.execute(
+            "SELECT r.*, v.media_path, v.media_type, v.expires_at, u.last_seen, u.lang "
+            "FROM requests r LEFT JOIN reviews v ON v.request_id = r.id "
+            "LEFT JOIN users u ON u.user_id = r.user_id "
+            "ORDER BY r.id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+
+
+def all_requests():
+    with connect() as c:
+        return c.execute(
+            "SELECT id, channel, user_id, created_at, day, kind, status, is_repeat, verdict, "
+            "reason, ai_score, deepfake_score, c2pa, admin_verdict FROM requests ORDER BY id"
+        ).fetchall()
+
+
+# ---------- reviews (temporary, hold phone + media) ----------
+
+def add_review(request_id: int, phone: str | None, media_path: str | None, media_type: str) -> None:
+    expires = now_utc() + timedelta(hours=settings().review_hours)
+    with connect() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO reviews(request_id, phone, media_path, media_type, expires_at) "
+            "VALUES (?,?,?,?,?)",
+            (request_id, phone, media_path, media_type, expires.isoformat()),
+        )
+
+
+def get_review(request_id: int):
+    with connect() as c:
+        return c.execute("SELECT * FROM reviews WHERE request_id=?", (request_id,)).fetchone()
+
+
+def pop_expired_reviews() -> list[sqlite3.Row]:
+    """Remove expired review rows and return them (so their files can be deleted)."""
+    now = now_utc().isoformat()
+    with connect() as c:
+        rows = c.execute("SELECT * FROM reviews WHERE expires_at <= ?", (now,)).fetchall()
+        c.execute("DELETE FROM reviews WHERE expires_at <= ?", (now,))
+    return rows
+
+
+# ---------- stats for the admin page ----------
+
+def daily_stats(days: int = 30):
+    """Per day: checks, unique users, new users, returning users, verdict counts."""
+    with connect() as c:
+        return c.execute(
+            """
+            SELECT r.day,
+                   SUM(r.status != 'limited')                 AS checks,
+                   COUNT(DISTINCT r.user_id)                  AS users,
+                   -- is_repeat = 0 means this was the user's very first check
+                   COUNT(DISTINCT CASE WHEN r.is_repeat = 0 THEN r.user_id END) AS new_users,
+                   COUNT(DISTINCT CASE WHEN r.is_repeat = 1 THEN r.user_id END) AS returning_users,
+                   SUM(r.verdict = 'ai')      AS ai,
+                   SUM(r.verdict = 'real')    AS real,
+                   SUM(r.verdict = 'unclear') AS unclear,
+                   SUM(r.kind = 'video')      AS videos,
+                   SUM(r.status = 'limited')  AS refused_limit
+            FROM requests r
+            WHERE r.kind IN ('image','video')
+            GROUP BY r.day ORDER BY r.day DESC LIMIT ?
+            """,
+            (days,),
+        ).fetchall()
+
+
+def totals():
+    with connect() as c:
+        q = lambda sql: c.execute(sql).fetchone()[0]  # noqa: E731
+        return {
+            "users": q("SELECT COUNT(*) FROM users"),
+            "users_with_checks": q(
+                "SELECT COUNT(DISTINCT user_id) FROM requests WHERE kind IN ('image','video')"),
+            "checks": q("SELECT COUNT(*) FROM requests WHERE kind IN ('image','video')"),
+            "links": q("SELECT COUNT(*) FROM requests WHERE kind='link'"),
+            # came back = sent 2+ checks
+            "repeat_users": q(
+                "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video') "
+                "GROUP BY user_id HAVING COUNT(*) >= 2)"),
+            # came back on a different day = the stronger demand signal
+            "repeat_users_other_day": q(
+                "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video') "
+                "GROUP BY user_id HAVING COUNT(DISTINCT day) >= 2)"),
+            "admin_followups": q("SELECT COUNT(*) FROM requests WHERE admin_sent_at IS NOT NULL"),
+        }
