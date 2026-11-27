@@ -9,7 +9,7 @@ How a check works:
 1. Read any C2PA Content Credentials and hidden details in the file (`app/c2pa_check.py`, `app/meta_check.py`).
 2. Ask each engine that may run for this person (`app/engines.py`):
    Engine 1 = Sightengine (photos, video frames), Engine 2 = AI or Not (photos, video, voice, text),
-   Engine 3 = Pangram (photos, video, text), Engine 4 = DeepfakeDetector.ai (voice).
+   Engine 3 = Pangram (photos, video, text), Engine 4 = Vosco (voice), Engine 5 = Sapling (text).
    An engine whose plan is "own use only" runs only for the logged-in owner.
 3. Combine the answers into one verdict (`app/verdict.py`): all agree -> high confidence,
    some say AI and some say real -> Unclear. Text is never "high" (least reliable kind).

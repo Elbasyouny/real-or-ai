@@ -472,46 +472,105 @@ class PangramDetector:
         raise DetectorError(f"Pangram can't check {kind}")
 
 
-# ---------- DeepfakeDetector.ai (Engine 4): voice ----------
+# ---------- Vosco (Engine 4): voice ----------
 
-DFD_URL = "https://app.deepfakedetector.ai"
+VOSCO_URL = "https://vosco.ai/api/v1"
+VOSCO_DONE = {"done", "completed", "complete", "succeeded", "success", "finished"}
+VOSCO_FAILED = {"failed", "error", "cancelled", "canceled"}
 
 
-class DeepfakeDetectorAI:
+class VoscoDetector:
     """
-    https://deepfakedetector.ai/ai-voice-detector-api - voice only, 3 steps:
-    get an upload link, upload the audio there, then ask for the verdict.
+    https://vosco.ai/developers - voice analysis: upload the audio, get a job id,
+    poll the job. Its docs don't say which way the `synthesis` number points, so we
+    go by its own label ("synthetic" or "live") and line the number up with it.
     """
+    POLL_GAP = 1.5
+    TIMEOUT = 120
 
     def __init__(self, api_key: str):
         if not api_key:
-            raise DetectorError("DFD_API_KEY is not set")
+            raise DetectorError("VOSCO_API_KEY is not set")
         self.headers = {"Authorization": f"Bearer {api_key}"}
+
+    @staticmethod
+    def _summary(j: dict) -> dict | None:
+        for holder in (j, j.get("result") or {}, j.get("data") or {}):
+            if isinstance(holder, dict) and isinstance(holder.get("summary"), dict):
+                return holder["summary"]
+        return None
 
     def check(self, path: Path, kind: str, progress=None) -> dict:
         if kind != "audio":
-            raise DetectorError(f"DeepfakeDetector.ai can't check {kind}")
+            raise DetectorError(f"Vosco can't check {kind}")
         if progress:
             progress(1, 1)
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 wav = audio_for_api(path, Path(tmp), settings().audio_seconds)
-                r = httpx.post(f"{DFD_URL}/api/v1/uploads/voice", headers=self.headers, timeout=30)
-                _raise_for(r, "DeepfakeDetector.ai")
-                up = r.json().get("data") or r.json()
-                if not up.get("upload_url") or not up.get("upload_id"):
-                    raise DetectorError("DeepfakeDetector.ai: no upload link in the reply")
-                put = httpx.put(up["upload_url"], content=wav.read_bytes(),
-                                headers={"Content-Type": "audio/wav"}, timeout=120)
-                if put.status_code >= 400:
-                    raise DetectorError(f"DeepfakeDetector.ai upload failed: {put.status_code}")
-            r = httpx.post(f"{DFD_URL}/api/v1/detect/voice", headers=self.headers,
-                           json={"upload_id": up["upload_id"]}, timeout=120)
+                with wav.open("rb") as f:
+                    r = httpx.post(f"{VOSCO_URL}/audio/analyze", headers=self.headers,
+                                   files={"file": ("voice.wav", f, "audio/wav")}, timeout=60)
+            _raise_for(r, "Vosco")
+            j = r.json()
+            summary = self._summary(j)
+            job = j.get("job_id") or j.get("id")
+            deadline = time.monotonic() + self.TIMEOUT
+            while summary is None:
+                if not job:
+                    raise DetectorError("Vosco: no job id in the reply")
+                if time.monotonic() > deadline:
+                    raise DetectorError("Vosco: timed out waiting for the result")
+                time.sleep(self.POLL_GAP)
+                r = httpx.get(f"{VOSCO_URL}/audio/analyze/jobs/{job}", headers=self.headers, timeout=30)
+                _raise_for(r, "Vosco")
+                j = r.json()
+                status = str(j.get("status") or "").lower()
+                if status in VOSCO_FAILED:
+                    raise DetectorError(f"Vosco failed: {j.get('error') or status}")
+                summary = self._summary(j)
+                if summary is None and status in VOSCO_DONE:
+                    raise DetectorError("Vosco: finished but no summary in the reply")
         except httpx.HTTPError as exc:
-            raise DetectorError(f"DeepfakeDetector.ai network error: {exc}") from exc
-        _raise_for(r, "DeepfakeDetector.ai")
-        d = r.json().get("data") or {}
-        if d.get("ai_score") is None:
-            raise DetectorError("DeepfakeDetector.ai: no score in the reply")
-        return {"ai": float(d["ai_score"]), "deepfake": None, "engine_verdict": d.get("verdict"),
-                "max_segment": d.get("max_ai_score")}
+            raise DetectorError(f"Vosco network error: {exc}") from exc
+        labels = [str(x).lower() for x in (summary.get("liveness") or [])]
+        synthetic = True if "synthetic" in labels else False if "live" in labels else None
+        if synthetic is None:
+            raise DetectorError(f"Vosco gave no live/synthetic answer ({', '.join(labels) or 'nothing'})")
+        score = summary.get("synthesis")
+        ai = aligned(score, synthetic) if score is not None else (0.95 if synthetic else 0.05)
+        return {"ai": ai, "deepfake": None, "engine_verdict": ",".join(labels), "synthesis": score}
+
+
+# ---------- Sapling (Engine 5): text ----------
+
+SAPLING_URL = "https://api.sapling.ai/api/v1/aidetect"
+
+
+class SaplingDetector:
+    """
+    https://sapling.ai/docs/api/detector/ - one call; `score` is 0 (human) to 1 (AI).
+    Free trial: 50,000 characters a day. Supports Arabic (it catches less there).
+    """
+
+    def __init__(self, api_key: str):
+        if not api_key:
+            raise DetectorError("SAPLING_API_KEY is not set")
+        self.api_key = api_key
+
+    def check(self, path: Path, kind: str, progress=None) -> dict:
+        if kind != "text":
+            raise DetectorError(f"Sapling can't check {kind}")
+        if progress:
+            progress(1, 1)
+        try:
+            r = httpx.post(SAPLING_URL, json={"key": self.api_key, "text": path.read_text(encoding="utf-8"),
+                                              "sent_scores": False}, timeout=60)
+        except httpx.HTTPError as exc:
+            raise DetectorError(f"Sapling network error: {exc}") from exc
+        _raise_for(r, "Sapling")
+        j = r.json()
+        if j.get("score") is None:
+            raise DetectorError(f"Sapling: no score ({j.get('msg') or j.get('verdict')})")
+        return {"ai": float(j["score"]), "deepfake": None, "engine_verdict": j.get("verdict"),
+                "low_confidence": j.get("low_confidence")}

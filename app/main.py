@@ -590,7 +590,7 @@ def csrf_token() -> str:
 
 
 VENDORS = {"sightengine": "Sightengine", "aiornot": "AI or Not", "pangram": "Pangram",
-           "dfd": "DeepfakeDetector.ai", "fake": "Test engine"}
+           "vosco": "Vosco", "sapling": "Sapling", "fake": "Test engine"}
 KIND_NAMES = {"image": "📷 Photos", "video": "🎥 Videos", "audio": "🎙️ Voice", "text": "📝 Text"}
 
 

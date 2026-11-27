@@ -365,52 +365,81 @@ def test_pangram_video(pangram, mp4):
     assert pangram.sent[0]["url"].endswith("/v1/video/tasks") and "file" in pangram.sent[0]["files"]
 
 
-# ---------- Engine 4: DeepfakeDetector.ai (upload link, upload, verdict) ----------
+# ---------- Engine 4: Vosco (voice) and Engine 5: Sapling (text) ----------
 
-def test_deepfakedetector_voice(monkeypatch, voice):
-    from app.detector import DeepfakeDetectorAI
-    calls = []
-    replies = iter([
-        Reply(200, {"data": {"upload_id": "upl_1", "upload_url": "https://storage.example/u1"}}),
-        Reply(200, {"data": {"verdict": "likely_ai", "ai_score": 0.74, "max_ai_score": 0.9}}),
-    ])
+@pytest.mark.parametrize("summary,expected", [
+    ({"liveness": ["synthetic"], "synthesis": 0.97}, 0.97),   # label says AI, number agrees
+    ({"liveness": ["live"], "synthesis": 0.97}, 0.03),        # their docs' example: live voice
+    ({"liveness": ["live"], "synthesis": 0.04}, 0.04),
+    ({"liveness": ["synthetic"]}, 0.95),                       # label only
+])
+def test_vosco_voice_follows_its_own_label(monkeypatch, voice, summary, expected):
+    from app.detector import VoscoDetector
+    sent = []
+    polls = iter([Reply(200, {"status": "processing"}), Reply(200, {"status": "done", "summary": summary})])
 
-    def fake_post(url, headers=None, json=None, timeout=None):
-        calls.append(("POST", url, headers, json))
-        return next(replies)
-
-    def fake_put(url, content=None, headers=None, timeout=None):
-        calls.append(("PUT", url, headers, content[:4]))
-        return Reply(200, {})
+    def fake_post(url, headers=None, files=None, timeout=None):
+        sent.append((url, headers, files["file"][0], files["file"][2]))
+        return Reply(202, {"job_id": "j1"})
     monkeypatch.setattr(httpx, "post", fake_post)
-    monkeypatch.setattr(httpx, "put", fake_put)
-    out = DeepfakeDetectorAI("sk_live_x").check(voice, "audio")
-    assert out["ai"] == 0.74 and out["engine_verdict"] == "likely_ai"
-    assert calls[0][1].endswith("/api/v1/uploads/voice") and calls[0][2]["Authorization"] == "Bearer sk_live_x"
-    assert calls[1] == ("PUT", "https://storage.example/u1", {"Content-Type": "audio/wav"}, b"RIFF")
-    assert calls[2][1].endswith("/api/v1/detect/voice") and calls[2][3] == {"upload_id": "upl_1"}
+    monkeypatch.setattr(httpx, "get", lambda url, headers=None, timeout=None: next(polls))
+    det = VoscoDetector("vk")
+    det.POLL_GAP = 0
+    out = det.check(voice, "audio")
+    assert out["ai"] == pytest.approx(expected)
+    assert sent[0] == ("https://vosco.ai/api/v1/audio/analyze", {"Authorization": "Bearer vk"},
+                       "voice.wav", "audio/wav")
+
+
+def test_vosco_without_a_label_is_an_error(monkeypatch, voice):
+    from app.detector import VoscoDetector
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: Reply(200, {"summary": {"liveness": ["insufficient_quality"]}}))
+    with pytest.raises(DetectorError, match="no live/synthetic answer"):
+        VoscoDetector("vk").check(voice, "audio")
+
+
+def test_sapling_text(monkeypatch, tmp_path):
+    from app.detector import SaplingDetector
+    t = tmp_path / "t.txt"
+    t.write_text(TEXT, encoding="utf-8")
+    sent = []
+
+    def fake_post(url, json=None, timeout=None):
+        sent.append((url, json))
+        return Reply(200, {"score": 0.81, "verdict": "ai", "low_confidence": False})
+    monkeypatch.setattr(httpx, "post", fake_post)
+    out = SaplingDetector("sk").check(t, "text")
+    assert out["ai"] == 0.81 and out["engine_verdict"] == "ai"
+    assert sent[0] == ("https://api.sapling.ai/api/v1/aidetect", {"key": "sk", "text": TEXT, "sent_scores": False})
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: Reply(402, {"msg": "Daily limit", "retry_after": 3600}))
+    with pytest.raises(DetectorError) as e:
+        SaplingDetector("sk").check(t, "text")
+    assert e.value.code == "quota"
 
 
 def test_three_engines_per_section_for_the_owner(monkeypatch):
     for k, v in {"DETECTOR": "sightengine", "SIGHTENGINE_API_USER": "u", "SIGHTENGINE_API_SECRET": "s",
                  "AIORNOT_API_KEY": "a", "AIORNOT_KINDS": "image,video,audio,text",
-                 "PANGRAM_API_KEY": "p", "PANGRAM_KINDS": "image,video,text", "DFD_API_KEY": "d"}.items():
+                 "PANGRAM_API_KEY": "p", "PANGRAM_KINDS": "image,video,text", "VOSCO_API_KEY": "v",
+                 "SAPLING_API_KEY": "sa"}.items():
         monkeypatch.setenv(k, v)
     settings.cache_clear()
     owner = {k: [e.number for e in engines.for_check(k, admin=True)] for k in engines.KINDS}
-    assert owner == {"image": [1, 2, 3], "video": [1, 2, 3], "audio": [2, 4], "text": [2, 3]}
+    assert owner == {"image": [1, 2, 3], "video": [1, 2, 3], "audio": [2, 4], "text": [2, 3, 5]}
     visitors = {k: [e.number for e in engines.for_check(k, admin=False)] for k in engines.KINDS}
     assert visitors == {"image": [1], "video": [1], "audio": [], "text": []}
 
 
 def test_admin_engines_page_lists_every_engine(client):
     page = client.get("/admin/engines", auth=ADMIN).text
-    for name in ("Engine 2 · AI or Not", "Engine 3 · Pangram", "Engine 4 · DeepfakeDetector.ai"):
+    for name in ("Engine 2 · AI or Not", "Engine 3 · Pangram", "Engine 4 · Vosco", "Engine 5 · Sapling"):
         assert name in page
     csrf = page.split('name="csrf" value="')[1].split('"')[0]
     client.post("/admin/engines", auth=ADMIN, data={"csrf": csrf, "pangram_api_key": "pg-1",
                                                     "pangram_image": "on", "pangram_video": "on",
-                                                    "pangram_daily_limit": "5", "dfd_audio": "on"})
+                                                    "pangram_daily_limit": "5", "vosco_audio": "on",
+                                                    "sapling_api_key": "sap-1", "sapling_text": "on"})
     s = settings()
     assert s.pangram_api_key == "pg-1" and s.pangram_kinds == {"image", "video"} and s.pangram_daily_limit == 5
-    assert s.dfd_api_key == "" and s.dfd_kinds == {"audio"}
+    assert s.vosco_api_key == "" and s.vosco_kinds == {"audio"}
+    assert s.sapling_api_key == "sap-1" and s.sapling_kinds == {"text"}

@@ -73,12 +73,19 @@ class Settings:
     pangram_daily_limit: int
     pangram_image_model: str    # pangram-image-flash-1 ($0.05) or pangram-image-1 ($0.25)
 
-    # Engine 4: DeepfakeDetector.ai (voice). Its terms allow embedding it in a product
-    # for end users if they're told a third-party service does the detection.
-    dfd_api_key: str
-    dfd_public: bool
-    dfd_kinds: frozenset
-    dfd_daily_limit: int
+    # Engine 4: Vosco (voice). Free 1,000 minutes a month, by application. Its terms
+    # forbid offering it to others as a service, so it runs only for the owner.
+    vosco_api_key: str
+    vosco_public: bool
+    vosco_kinds: frozenset
+    vosco_daily_limit: int
+
+    # Engine 5: Sapling (text, Arabic too). Free trial: 50,000 characters a day. Showing
+    # results to users needs a signed agreement with Sapling, so owner-only until then.
+    sapling_api_key: str
+    sapling_public: bool
+    sapling_kinds: frozenset
+    sapling_daily_limit: int
 
     admin_password: str     # password for the /admin page (user name: admin)
     user_id_secret: str     # secret used to turn phone numbers into anonymous IDs
@@ -141,10 +148,14 @@ def settings() -> Settings:
         pangram_kinds=_kinds("PANGRAM_KINDS", "image,text"),
         pangram_daily_limit=_int("PANGRAM_DAILY_LIMIT", 10),
         pangram_image_model=_str("PANGRAM_IMAGE_MODEL", "pangram-image-flash-1"),
-        dfd_api_key=_str("DFD_API_KEY"),
-        dfd_public=_bool("DFD_PUBLIC", False),
-        dfd_kinds=_kinds("DFD_KINDS", "audio"),
-        dfd_daily_limit=_int("DFD_DAILY_LIMIT", 20),
+        vosco_api_key=_str("VOSCO_API_KEY"),
+        vosco_public=_bool("VOSCO_PUBLIC", False),
+        vosco_kinds=_kinds("VOSCO_KINDS", "audio"),
+        vosco_daily_limit=_int("VOSCO_DAILY_LIMIT", 30),
+        sapling_api_key=_str("SAPLING_API_KEY"),
+        sapling_public=_bool("SAPLING_PUBLIC", False),
+        sapling_kinds=_kinds("SAPLING_KINDS", "text"),
+        sapling_daily_limit=_int("SAPLING_DAILY_LIMIT", 30),
         admin_password=_str("ADMIN_PASSWORD"),
         user_id_secret=_str("USER_ID_SECRET"),
         support_contact=_str("SUPPORT_CONTACT", ""),

@@ -14,8 +14,10 @@ logged-in owner's own checks, which counts as our own internal testing.
                          visitors: only on its Business plan (AIORNOT_PUBLIC=1)
   Engine 3  Pangram      photo, video, text (Arabic too)
                          visitors: only with Pangram's written OK (license is "internal business use")
-  Engine 4  DeepfakeDetector.ai   voice
-                         visitors: its terms allow it if we say a third-party service does the check
+  Engine 4  Vosco        voice (free 1,000 min/month, by application)
+                         visitors: no (its terms forbid offering it to others as a service)
+  Engine 5  Sapling      text (Arabic too; free trial 50,000 characters a day)
+                         visitors: only with a signed agreement with Sapling
 """
 from dataclasses import dataclass
 from functools import lru_cache
@@ -23,8 +25,8 @@ from pathlib import Path
 
 from . import db
 from .config import settings
-from .detector import (AiOrNotDetector, DeepfakeDetectorAI, FakeDetector, PangramDetector,
-                       SightengineDetector)
+from .detector import (AiOrNotDetector, FakeDetector, PangramDetector, SaplingDetector,
+                       SightengineDetector, VoscoDetector)
 
 KINDS = ("image", "video", "audio", "text")
 
@@ -92,10 +94,14 @@ KEYED = [
      "pangram.com → Developers → buy API credits ($5+) → API key",
      "License is internal use: visitors only after Pangram agrees in writing. "
      "Prices: photo $0.05, text $0.05 per 100 words, video $0.05 per second (we send 30 s max)."),
-    ("dfd", "DeepfakeDetector.ai", 4, ("audio",),
-     lambda s: DeepfakeDetectorAI(s.dfd_api_key),
-     "deepfakedetector.ai → Starter plan ($49/mo, includes the API) → API key",
-     "Terms allow showing results to visitors if we say a third-party service does the check (we do)."),
+    ("vosco", "Vosco", 4, ("audio",),
+     lambda s: VoscoDetector(s.vosco_api_key),
+     "vosco.ai/developers → Get API key (short application form; reply within a day)",
+     "Free 1,000 minutes a month. Your own testing only: its terms forbid offering it to others."),
+    ("sapling", "Sapling", 5, ("text",),
+     lambda s: SaplingDetector(s.sapling_api_key),
+     "sapling.ai → sign up (free, no card) → API settings → generate key",
+     "Free trial: 50,000 characters a day. Visitors only after a signed agreement with Sapling."),
 ]
 
 

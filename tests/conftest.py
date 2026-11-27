@@ -36,9 +36,12 @@ def env(tmp_path, monkeypatch):
         "PANGRAM_API_KEY": "",
         "PANGRAM_PUBLIC": "0",
         "PANGRAM_KINDS": "image,text",
-        "DFD_API_KEY": "",
-        "DFD_PUBLIC": "0",
-        "DFD_KINDS": "audio",
+        "VOSCO_API_KEY": "",
+        "VOSCO_PUBLIC": "0",
+        "VOSCO_KINDS": "audio",
+        "SAPLING_API_KEY": "",
+        "SAPLING_PUBLIC": "0",
+        "SAPLING_KINDS": "text",
     }
     for k, v in values.items():
         monkeypatch.setenv(k, v)
