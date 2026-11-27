@@ -36,6 +36,9 @@
     ul.list { list-style:none; padding:0; margin:0; }
     ul.list li { padding:8px 0; border-top:1px solid var(--line); }
     ul.list li:first-child { border-top:0; }
+    details.howto summary { cursor:pointer; list-style:none; }
+    details.howto summary::after { content:" ▾"; color:var(--muted); }
+    details.howto[open] summary::after { content:" ▴"; }
     footer { margin-top:28px; text-align:center; }
     footer a { color:var(--muted); }
     {% block style %}{% endblock %}

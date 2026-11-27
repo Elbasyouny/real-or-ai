@@ -156,6 +156,15 @@ UI = {
         "ar": "عندك رابط تيك توك؟ افتح تيك توك ← مشاركة ← حفظ الفيديو، ثم ارفع الملف المحفوظ هنا.",
         "en": "Have a TikTok link? In TikTok tap Share → Save video, then upload the saved file here.",
     },
+    "howto_title": {"ar": "💡 كيف أحفظ فيديو من التطبيقات؟", "en": "💡 How do I save a video from an app?"},
+    "howto_intro": {
+        "ar": "لا يمكننا فتح الروابط، لذلك احفظ الفيديو أو الصورة على جوالك أولاً ثم ارفعه هنا:",
+        "en": "We can't open links, so save the video or photo to your phone first, then upload it here:",
+    },
+    "screen_rec_tip": {
+        "ar": "قبل الرفع، قصّ التسجيل ليبقى الفيديو فقط (بدون أزرار التطبيق) لنتيجة أدق.",
+        "en": "Before uploading, trim the recording to just the video (no app buttons) for a more accurate result.",
+    },
     "your_checks": {"ar": "فحوصاتك الأخيرة", "en": "Your recent checks"},
     "processing": {"ar": "جاري الفحص…", "en": "Checking…"},
     "checking_long": {
@@ -200,6 +209,48 @@ UI = {
     "not_found": {"ar": "لم نجد هذا الفحص.", "en": "Check not found."},
     "image": {"ar": "صورة", "en": "Photo"},
     "video": {"ar": "فيديو", "en": "Video"},
+}
+
+
+# Per-app saving tips. Where an app has no save-to-phone option (or the owner
+# turned it off), screen recording works for any app.
+SAVE_TIPS = [
+    ("TikTok", {
+        "ar": "اضغط «مشاركة» ← «حفظ الفيديو». إذا لم يظهر الخيار فصاحب الفيديو أوقف التحميل، استخدم تسجيل الشاشة.",
+        "en": "Tap Share → Save video. If it's missing, the creator turned downloads off: use screen recording.",
+    }),
+    ("Instagram", {
+        "ar": "في الريلز من الحسابات العامة: اضغط زر المشاركة وابحث عن «تنزيل». الحسابات الخاصة أو من أوقف التحميل: استخدم تسجيل الشاشة.",
+        "en": "Reels from public accounts: tap the share button and look for Download. Private accounts, or if downloads are off: use screen recording.",
+    }),
+    ("Snapchat", {
+        "ar": "استخدم تسجيل الشاشة. (قد يتم إشعار صاحب السناب.)",
+        "en": "Use screen recording. (The sender may be notified.)",
+    }),
+    ("YouTube", {
+        "ar": "تنزيلات يوتيوب تبقى داخل التطبيق فقط، لذلك استخدم تسجيل الشاشة.",
+        "en": "YouTube downloads stay inside the app, so use screen recording.",
+    }),
+    ("X (Twitter) / Facebook", {
+        "ar": "إذا لم تجد خيار «تنزيل» أو «حفظ على الجهاز»، استخدم تسجيل الشاشة.",
+        "en": "If you don't see a Download or save-to-device option, use screen recording.",
+    }),
+    ("WhatsApp", {
+        "ar": "افتح الفيديو أو الصورة واختر «حفظ» (من قائمة ⋮ في أندرويد، أو زر المشاركة في آيفون).",
+        "en": "Open the video or photo and choose Save (from the ⋮ menu on Android, or the share button on iPhone).",
+    }),
+]
+
+SCREEN_RECORDING = {
+    "title": {"ar": "🎥 تسجيل الشاشة", "en": "🎥 Screen recording"},
+    "iphone": {
+        "ar": "آيفون: افتح مركز التحكم واضغط زر التسجيل ⏺ (إن لم يظهر: الإعدادات ← مركز التحكم لإضافته). يُحفظ في الصور.",
+        "en": "iPhone: open Control Center and tap the record button ⏺ (if missing, add it in Settings → Control Center). It saves to Photos.",
+    },
+    "android": {
+        "ar": "أندرويد: اسحب من أعلى الشاشة مرتين واضغط «تسجيل الشاشة» ثم «بدء». أوقفه من الإشعار. يُحفظ في الصور.",
+        "en": "Android: swipe down twice from the top, tap Screen record, then Start. Stop it from the notification. It saves to Photos.",
+    },
 }
 
 

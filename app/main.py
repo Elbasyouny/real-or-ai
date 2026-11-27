@@ -100,7 +100,8 @@ def render(request: Request, name: str, lang: str, uid: str | None = None,
         {"lang": lang, "dir": "rtl" if lang == "ar" else "ltr",
          "t": lambda key, **kw: texts.ui(key, lang, **kw),
          "vlabel": lambda key: texts.VERDICTS[key][lang],
-         "support": s.support_contact, "max_mb": s.max_media_mb, **ctx},
+         "support": s.support_contact, "max_mb": s.max_media_mb,
+         "save_tips": texts.SAVE_TIPS, "screen_rec": texts.SCREEN_RECORDING, **ctx},
         status_code=status_code,
     )
     resp.set_cookie("lang", lang, max_age=3600 * 24 * 365, samesite="lax")

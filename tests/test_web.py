@@ -239,3 +239,13 @@ def test_old_database_gets_new_columns(env):
     with db.connect() as c:
         cols = {r["name"] for r in c.execute("PRAGMA table_info(requests)")}
     assert {"confidence", "frame_scores"} <= cols
+
+
+def test_save_tips_for_every_app_in_both_languages(client):
+    from app import texts
+    for _, tip in texts.SAVE_TIPS:
+        assert set(tip) == {"ar", "en"}
+    en = client.get("/?lang=en").text
+    for app_name in ("TikTok", "Instagram", "Snapchat", "YouTube", "Facebook", "WhatsApp", "Screen recording"):
+        assert app_name in en
+    assert "تسجيل الشاشة" in client.get("/?lang=ar").text

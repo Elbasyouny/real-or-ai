@@ -17,7 +17,19 @@
   <button class="btn wide" type="submit">{{ t('submit') }}</button>
 </form>
 
-<p class="muted">💡 {{ t('link_tip') }}</p>
+<details class="card howto">
+  <summary><strong>{{ t('howto_title') }}</strong></summary>
+  <p class="muted">{{ t('howto_intro') }}</p>
+  <ul class="list">
+    {% for app_name, tip in save_tips %}
+    <li><strong>{{ app_name }}</strong><br><span class="muted">{{ tip[lang] }}</span></li>
+    {% endfor %}
+    <li><strong>{{ screen_rec['title'][lang] }}</strong><br>
+      <span class="muted">{{ screen_rec['iphone'][lang] }}</span><br>
+      <span class="muted">{{ screen_rec['android'][lang] }}</span><br>
+      <span class="muted">✂️ {{ t('screen_rec_tip') }}</span></li>
+  </ul>
+</details>
 
 {% if recent %}
 <div class="card">
