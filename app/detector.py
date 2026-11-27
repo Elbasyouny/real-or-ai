@@ -125,6 +125,11 @@ class SightengineDetector:
                 data = {}
             if data.get("status") == "success":
                 kind = data.get("type") or {}
+                try:  # record plan usage (operations) for the budget guard
+                    from . import db
+                    db.add_api_usage((data.get("request") or {}).get("operations") or 10)
+                except Exception:
+                    log.warning("Could not record API usage")
                 return {
                     "ai": float(kind.get("ai_generated", 0.0)),
                     "deepfake": float(kind.get("deepfake", 0.0)),

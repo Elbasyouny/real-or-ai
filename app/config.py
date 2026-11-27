@@ -53,6 +53,9 @@ class Settings:
     operator_name: str      # the person or business running the service (legal pages)
 
     daily_check_limit: int  # budget guard: max checks per day (Kuwait time)
+    per_user_daily_limit: int   # max checks per visitor per day
+    plan_ops_per_day: int       # detector plan allowance (Sightengine free: 500/day)
+    plan_ops_per_month: int     # detector plan allowance (Sightengine free: 2,000/month)
     review_hours: int       # how long media is kept for manual review, then deleted
     max_media_mb: int       # biggest file we accept
     video_frames: int       # how many frames we sample from each video
@@ -90,6 +93,9 @@ def settings() -> Settings:
         support_contact=_str("SUPPORT_CONTACT", ""),
         operator_name=_str("OPERATOR_NAME", ""),
         daily_check_limit=_int("DAILY_CHECK_LIMIT", 150),
+        per_user_daily_limit=_int("PER_USER_DAILY_LIMIT", 5),
+        plan_ops_per_day=_int("PLAN_OPS_PER_DAY", 500),
+        plan_ops_per_month=_int("PLAN_OPS_PER_MONTH", 2000),
         review_hours=_int("REVIEW_HOURS", 24),
         max_media_mb=_int("MAX_MEDIA_MB", 16),
         video_frames=_int("VIDEO_FRAMES", 3),

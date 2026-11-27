@@ -45,7 +45,6 @@ templates = Jinja2Templates(directory=BASE / "templates")
 IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
                "image/gif": ".gif", "image/avif": ".avif"}
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".3gp", ".mkv", ".avi"}
-PER_USER_DAILY_LIMIT = int(os.environ.get("PER_USER_DAILY_LIMIT", "20"))
 
 
 # ---------- start-up: create tables, start the hourly clean-up ----------
@@ -135,13 +134,40 @@ def has_accepted(request: Request) -> bool:
     return request.cookies.get("accepted") == LEGAL_UPDATED
 
 
+def cost_of(kind: str) -> int:
+    """Detector operations one check uses: 10 per image (2 models x 5)."""
+    return 10 * (settings().video_frames if kind == "video" else 1)
+
+
+def budget(kind: str | None = None) -> dict:
+    """How much of the detector plan is used/left today and this month."""
+    s = settings()
+    today = db.kuwait_day()
+    used_day, used_month = db.ops_used(today), db.ops_used(today[:7])
+    left = max(0, min(s.plan_ops_per_day - used_day, s.plan_ops_per_month - used_month))
+    return {"used_day": used_day, "used_month": used_month, "left": left,
+            "photos_left": left // cost_of("image"), "videos_left": left // cost_of("video"),
+            "per_day": s.plan_ops_per_day, "per_month": s.plan_ops_per_month}
+
+
+def budget_allows(kind: str) -> bool:
+    if settings().detector == "fake":
+        return True
+    return budget()["left"] >= cost_of(kind)
+
+
+def user_left(uid: str) -> int:
+    return max(0, settings().per_user_daily_limit - db.user_checks_today(uid))
+
+
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
     lang = get_lang(request)
     uid, new = get_uid(request)
     if not has_accepted(request):
         return render(request, "accept.html", lang, uid, new)
-    return render(request, "index.html", lang, uid, new, recent=db.user_recent(uid))
+    return render(request, "index.html", lang, uid, new, recent=db.user_recent(uid),
+                  left=user_left(uid), per_user=settings().per_user_daily_limit)
 
 
 @app.post("/accept")
@@ -172,7 +198,8 @@ async def check(request: Request, background: BackgroundTasks,
 
     def error(key: str, **kw):
         return render(request, "index.html", lang, uid, new, status_code=400,
-                      error=texts.ui(key, lang, **kw), recent=db.user_recent(uid))
+                      error=texts.ui(key, lang, **kw), recent=db.user_recent(uid),
+                      left=user_left(uid), per_user=s.per_user_daily_limit)
 
     if not file or not file.filename:
         return error("need_file")
@@ -181,12 +208,12 @@ async def check(request: Request, background: BackgroundTasks,
     if kind is None:
         db.add_request(uid, "unsupported", "unsupported")
         return error("unsupported")
-    if db.checks_today() >= s.daily_check_limit:
-        db.add_request(uid, kind, "limited")
-        return error("limit")
-    if db.user_checks_today(uid) >= PER_USER_DAILY_LIMIT:
+    if db.user_checks_today(uid) >= s.per_user_daily_limit:
         db.add_request(uid, kind, "limited")
         return error("user_limit")
+    if db.checks_today() >= s.daily_check_limit or not budget_allows(kind):
+        db.add_request(uid, kind, "limited")
+        return error("limit")
 
     # Save the upload to disk, stopping if it is too big
     token = secrets.token_urlsafe(16)
@@ -400,6 +427,8 @@ def csrf_token() -> str:
 def admin_home(request: Request):
     return render(request, "admin.html", "en", rows=db.recent_requests(100),
                   today=db.checks_today(), limit=settings().daily_check_limit,
+                  usage=budget(), per_user_rows=db.per_user_today(),
+                  per_user=settings().per_user_daily_limit,
                   csrf=csrf_token(), verdicts=texts.VERDICTS)
 
 

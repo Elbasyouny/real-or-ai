@@ -328,3 +328,30 @@ def test_quota_used_up_says_try_tomorrow(client, jpeg, monkeypatch):
     loc = upload(client, jpeg, "image/jpeg").headers["location"]
     page = client.get(loc + "?lang=en").text
     assert "free checking capacity is used up" in page and "Unclear" in page
+
+
+def test_per_person_limit_and_remaining(client, jpeg, monkeypatch):
+    monkeypatch.setenv("PER_USER_DAILY_LIMIT", "2")
+    settings.cache_clear()
+    set_scores(monkeypatch, 0.02, 0.01)
+    assert "You have 2 of 2 checks left today" in client.get("/?lang=en").text
+    assert upload(client, jpeg, "image/jpeg").status_code == 303
+    assert "You have 1 of 2 checks left today" in client.get("/?lang=en").text
+    upload(client, jpeg, "image/jpeg")
+    r = upload(client, jpeg, "image/jpeg")
+    assert r.status_code == 400 and "your daily limit" in r.text and "0 of 2" in r.text
+    # A different person still has their own allowance
+    other = TestClient(app)
+    other.post("/accept", data={"agree": "1"})
+    assert "You have 2 of 2 checks left today" in other.get("/?lang=en").text
+
+
+def test_detector_plan_budget_is_enforced(client, jpeg, monkeypatch):
+    monkeypatch.setenv("DETECTOR", "sightengine")
+    monkeypatch.setenv("PLAN_OPS_PER_DAY", "20")
+    settings.cache_clear()
+    db.add_api_usage(15)  # 5 operations left; a photo needs 10
+    r = upload(client, jpeg, "image/jpeg")
+    assert r.status_code == 400 and "limit of free checks" in r.text
+    page = client.get("/admin", auth=ADMIN).text
+    assert "<b>15</b> / 20" in page and "0 photos or 0 videos" in page

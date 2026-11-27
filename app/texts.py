@@ -207,6 +207,7 @@ UI = {
         "ar": "أو اسحبه وأفلته هنا · JPG, PNG, WebP, MP4, MOV · حتى {mb} ميغابايت",
         "en": "or drag & drop it here · JPG, PNG, WebP, MP4, MOV · up to {mb} MB",
     },
+    "checks_left": {"ar": "متبقٍ لك اليوم: {left} من {total} فحوصات", "en": "You have {left} of {total} checks left today"},
     "change_file": {"ar": "تغيير الملف", "en": "Change file"},
     "uploading": {"ar": "جاري الرفع…", "en": "Uploading…"},
     "trust_1": {"ar": "تُحذف الملفات خلال 24 ساعة", "en": "Files deleted within 24 hours"},

@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS reviews (
     media_type  TEXT,
     expires_at  TEXT NOT NULL
 );
+-- every detector API call and the "operations" it cost (the plan's unit of usage)
+CREATE TABLE IF NOT EXISTS api_usage (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at  TEXT NOT NULL,
+    day         TEXT NOT NULL,       -- Kuwait date
+    operations  INTEGER NOT NULL,
+    note        TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_requests_day ON requests(day);
 CREATE INDEX IF NOT EXISTS idx_requests_user ON requests(user_id);
 """
@@ -265,6 +273,30 @@ def pop_expired_reviews() -> list[sqlite3.Row]:
         rows = c.execute("SELECT * FROM reviews WHERE expires_at <= ?", (now,)).fetchall()
         c.execute("DELETE FROM reviews WHERE expires_at <= ?", (now,))
     return rows
+
+
+# ---------- detector usage (plan budget) ----------
+
+def add_api_usage(operations: int, note: str | None = None) -> None:
+    now = now_utc()
+    with connect() as c:
+        c.execute("INSERT INTO api_usage(created_at, day, operations, note) VALUES (?,?,?,?)",
+                  (now.isoformat(), kuwait_day(now), int(operations), note))
+
+
+def ops_used(day_prefix: str) -> int:
+    """Operations used on a day ('2026-11-27') or in a month ('2026-11')."""
+    with connect() as c:
+        return c.execute("SELECT COALESCE(SUM(operations),0) FROM api_usage WHERE day LIKE ?",
+                         (day_prefix + "%",)).fetchone()[0]
+
+
+def per_user_today():
+    with connect() as c:
+        return c.execute(
+            "SELECT substr(user_id,1,8) AS user, COUNT(*) AS checks FROM requests "
+            "WHERE day=? AND kind IN ('image','video') AND status NOT IN ('limited') "
+            "GROUP BY user_id ORDER BY checks DESC", (kuwait_day(),)).fetchall()
 
 
 # ---------- stats for the admin page ----------

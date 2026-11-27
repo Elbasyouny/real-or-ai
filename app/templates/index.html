@@ -24,6 +24,9 @@
   .bar.on { display:block; }
   .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .2s; }
 
+  .quota { display:inline-flex; gap:4px; vertical-align:middle; margin-inline-end:6px; }
+  .quota i { width:9px; height:9px; border-radius:50%; background:var(--line); display:block; }
+  .quota i.on { background:linear-gradient(135deg,var(--accent),var(--accent2)); }
   .trust { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:4px 0 8px; }
   .trust div { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 10px; text-align:center; font-size:13px; color:var(--muted); }
   .trust b { display:block; font-size:20px; margin-bottom:4px; }
@@ -72,7 +75,10 @@
   <div class="error" id="cerr" style="display:none;margin-top:12px"></div>
   <div class="bar" id="bar"><i id="barfill"></i></div>
   <p class="muted" style="margin:12px 0">{{ t('upload_note') }} <a href="/terms">{{ t('terms') }}</a> · <a href="/privacy">{{ t('privacy') }}</a></p>
-  <button class="btn wide" id="go" type="submit">🔍 {{ t('submit') }}</button>
+  <button class="btn wide" id="go" type="submit" {{ 'disabled' if left == 0 }}>🔍 {{ t('submit') }}</button>
+  <p class="muted" style="text-align:center;margin:10px 0 0">
+    <span class="quota">{% for i in range(per_user) %}<i class="{{ 'on' if i < left }}"></i>{% endfor %}</span>
+    {{ t('checks_left', left=left, total=per_user) }}</p>
 </form>
 
 <div class="trust">
