@@ -26,6 +26,13 @@ def env(tmp_path, monkeypatch):
         "ENV_FILE": str(tmp_path / ".env"),
         "SIGHTENGINE_API_USER": "",
         "SIGHTENGINE_API_SECRET": "",
+        "SIGHTENGINE_PUBLIC": "1",
+        # never use the real keys from .env in tests (no real API calls, no spent credits)
+        "AIORNOT_API_KEY": "",
+        "AIORNOT_PUBLIC": "0",
+        "AIORNOT_KINDS": "image,text",
+        "AIORNOT_DAILY_LIMIT": "20",
+        "FREE_CHECKS": "3",
     }
     for k, v in values.items():
         monkeypatch.setenv(k, v)

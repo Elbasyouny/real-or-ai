@@ -294,7 +294,9 @@ class AiOrNotDetector:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             if kind == "text":
-                j = self._post("/v2/text/sync", data={"text": path.read_text(encoding="utf-8")}, timeout=60)
+                # sent as a multipart form field (the API rejects a url-encoded body)
+                j = self._post("/v2/text/sync", files={"text": (None, path.read_text(encoding="utf-8"))},
+                               timeout=60)
                 t = (j.get("report") or {}).get("ai_text") or {}
                 if t.get("confidence") is None:
                     raise DetectorError("AI or Not: no text score in the reply")

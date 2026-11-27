@@ -246,7 +246,7 @@ def test_aiornot_text(aiornot, tmp_path):
                                "metadata": {"word_count": 60}})])
     out = det.check(t, "text")
     assert out["ai"] == 0.12 and out["words"] == 60
-    assert aiornot.calls[0]["data"] == {"text": TEXT} and aiornot.calls[0]["url"].endswith("/v2/text/sync")
+    assert aiornot.calls[0]["files"] == {"text": (None, TEXT)} and aiornot.calls[0]["url"].endswith("/v2/text/sync")
 
 
 def test_aiornot_voice_converts_to_wav(aiornot, voice):
