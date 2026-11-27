@@ -620,7 +620,8 @@ def admin_engines(request: Request):
                       "supports_text": ", ".join(KIND_NAMES[k].split(" ", 1)[1].lower() for k in supports),
                       "has_key": bool(getattr(s, f"{prefix}_api_key")), "kinds": getattr(s, f"{prefix}_kinds"),
                       "public": getattr(s, f"{prefix}_public"), "limit": getattr(s, f"{prefix}_daily_limit"),
-                      "today": db.engine_checks_today(prefix), "how": how, "note": note})
+                      "today": db.engine_checks_today(prefix), "how": how, "note": note,
+                      "needs": engines.PUBLIC_NEEDS.get(prefix, "the company's permission")})
     per_kind = {k: {"owner": len(engines.for_check(k, True)), "public": len(engines.for_check(k, False))}
                 for k in engines.KINDS}
     return render(request, "admin_engines.html", "en", s=s, csrf=csrf_token(), usage=budget(),

@@ -105,6 +105,15 @@ KEYED = [
 ]
 
 
+# What each company requires before its engine may run for visitors
+PUBLIC_NEEDS = {
+    "aiornot": "AI or Not's Business plan ($100/month)",
+    "pangram": "Pangram's written permission",
+    "vosco": "Vosco's written permission",
+    "sapling": "a signed agreement with Sapling",
+}
+
+
 def all_engines() -> list[Engine]:
     """Every engine that has its API key set, Engine 1 first."""
     s = settings()

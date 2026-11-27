@@ -56,8 +56,9 @@ Keys are saved in the <code>.env</code> file on this computer, never in the code
     <p><label>Max calls per day (protects your credits)<br>
       <input type="number" name="{{ e.prefix }}_daily_limit" min="0" value="{{ e.limit }}"></label></p>
     <label class="row"><input type="checkbox" name="{{ e.prefix }}_public" {{ 'checked' if e.public }}>
-      <span><b>Run for everyone.</b> Only tick this when the company's plan or written permission allows
-      showing results to your users, and after the Privacy Policy lists them.</span></label>
+      <span><b>Run for everyone.</b><br><span class="v-ai" style="font-size:14px">⚠️ Needs {{ e.needs }} first, and the
+      Privacy Policy must list {{ e.vendor }}. Without both, ticking this breaks their terms and sends visitors'
+      files to a company we haven't told them about.</span></span></label>
     {% if e.has_key %}<label class="row"><input type="checkbox" name="{{ e.prefix }}_remove"> <span>Remove the saved key</span></label>{% endif %}
   </div>
   {% endfor %}
