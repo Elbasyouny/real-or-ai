@@ -1,32 +1,91 @@
 {% extends "base.html" %}
 {% block head %}
-  {% if processing %}<meta http-equiv="refresh" content="3">{% endif %}
+  {% if processing %}<noscript><meta http-equiv="refresh" content="3"></noscript>{% endif %}
   <meta name="robots" content="noindex">
+{% endblock %}
+{% block style %}
+  /* --- progress while checking --- */
+  .scan { position:relative; width:120px; height:120px; margin:6px auto 18px; border-radius:24px; overflow:hidden;
+    background:linear-gradient(135deg,rgba(124,92,255,.25),rgba(34,211,238,.15)); border:1px solid var(--line); }
+  .scan::before { content:""; position:absolute; inset:22px; border-radius:14px; border:2px solid rgba(255,255,255,.25); }
+  .scan::after { content:""; position:absolute; left:0; right:0; height:36px; top:-36px;
+    background:linear-gradient(180deg,transparent,rgba(34,211,238,.55),transparent); animation:sweep 1.6s ease-in-out infinite; }
+  @keyframes sweep { to { top:120px; } }
+  .steplist { list-style:none; padding:0; margin:0; }
+  .steplist li { display:flex; align-items:center; gap:12px; padding:9px 0; color:var(--faint); transition:color .3s; }
+  .steplist .dot { width:24px; height:24px; border-radius:50%; flex:none; display:grid; place-items:center;
+    border:2px solid var(--line); font-size:13px; }
+  .steplist li.done { color:var(--ink); } .steplist li.done .dot { background:var(--real); border-color:var(--real); color:#06281d; }
+  .steplist li.active { color:var(--ink); font-weight:600; }
+  .steplist li.active .dot { border-color:var(--accent); border-top-color:transparent; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .sub { color:var(--muted); font-weight:400; font-size:14px; }
+
+  /* --- verdict --- */
+  .vcard { position:relative; overflow:hidden; }
+  .vcard.ai { border-color:rgba(255,90,110,.55); box-shadow:0 0 0 1px rgba(255,90,110,.15), 0 18px 50px -20px rgba(255,90,110,.45); }
+  .vcard.real { border-color:rgba(47,211,160,.55); box-shadow:0 0 0 1px rgba(47,211,160,.15), 0 18px 50px -20px rgba(47,211,160,.45); }
+  .vcard.unclear { border-color:rgba(255,181,71,.55); box-shadow:0 0 0 1px rgba(255,181,71,.15), 0 18px 50px -20px rgba(255,181,71,.4); }
+  .vtop { display:flex; gap:16px; align-items:center; }
+  .media { width:92px; height:92px; border-radius:16px; overflow:hidden; flex:none; background:var(--card2); border:1px solid var(--line); }
+  .media img { width:100%; height:100%; object-fit:cover; }
+  .vcard .verdict { font-size:21px; line-height:1.3; }
+  .chip { display:inline-block; font-size:13px; padding:3px 10px; border-radius:999px; background:var(--card2); border:1px solid var(--line); color:var(--muted); }
+  .meter { margin:18px 0 6px; }
+  .meter .track { position:relative; height:12px; border-radius:99px;
+    background:linear-gradient(90deg,var(--real),#9bd36a 35%,var(--unclear) 55%,var(--ai)); }
+  [dir=rtl] .meter .track { background:linear-gradient(270deg,var(--real),#9bd36a 35%,var(--unclear) 55%,var(--ai)); }
+  .meter .knob { position:absolute; top:50%; width:22px; height:22px; border-radius:50%; background:#fff;
+    border:4px solid var(--bg); box-shadow:0 2px 10px rgba(0,0,0,.5); transform:translate(-50%,-50%);
+    transition:inset-inline-start 1s cubic-bezier(.2,.8,.2,1); inset-inline-start:0; }
+  [dir=rtl] .meter .knob { transform:translate(50%,-50%); }
+  .meter .ends { display:flex; justify-content:space-between; font-size:12px; color:var(--faint); margin-top:6px; }
+  .meter .label { display:flex; justify-content:space-between; font-size:14px; color:var(--muted); margin-bottom:8px; }
+  table.det { width:100%; border-collapse:collapse; font-size:14px; margin-top:10px; }
+  table.det td { padding:7px 0; border-top:1px solid var(--line); }
+  table.det td:last-child { text-align:end; color:var(--muted); }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; }
+  .actions .btn { flex:1 1 auto; }
 {% endblock %}
 {% block content %}
 {% if processing %}
-  <div class="card"><p style="margin:0">{{ t('checking_long') }}</p></div>
+  <div class="card" style="text-align:center">
+    <div class="scan"></div>
+    <h2 style="margin:0 0 4px">{{ t('steps_title', what=what) }}</h2>
+    <p class="muted" style="margin:0 0 14px">{{ t('checking_long') }}</p>
+    <ul class="steplist" id="steps" style="text-align:start" data-token="{{ row['token'] }}"
+        data-frame="{{ t('step_frame', i='{i}', n='{n}') }}">
+      <li class="done"><span class="dot">✓</span>{{ t('step_upload') }}</li>
+      <li data-step="credentials"><span class="dot"></span>{{ t('step_credentials') }}</li>
+      <li data-step="detecting"><span class="dot"></span><span>{{ t('step_detect') }} <span class="sub" id="framesub"></span></span></li>
+      <li data-step="deciding"><span class="dot"></span>{{ t('step_verdict') }}</li>
+    </ul>
+  </div>
 {% else %}
-  <div class="card">
-    <p class="verdict v-{{ row['verdict'] }}">{{ verdict_text }}</p>
-    {% if confidence_text %}<p class="muted" style="margin-top:0">{{ confidence_text }}</p>{% endif %}
-    <p>{{ reason_text }}</p>
-    {% if c2pa_text %}<p class="muted">{{ c2pa_text }}</p>{% endif %}
-    <p class="muted">{{ t('disclaimer') }}</p>
-  </div>
-  <div class="card">
-    <strong>{{ t('search_title') }}</strong>
-    {% if search_links %}
-      <p class="muted">{{ search_help }}</p>
-      <p style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:0">
-        {% for name, url in search_links %}
-        <a class="btn" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ name }}</a>
-        {% endfor %}
-      </p>
-    {% else %}
-      <p class="muted">{{ t('search_gone') }}</p>
+  <div class="card vcard {{ row['verdict'] }}">
+    <div class="vtop">
+      {% if has_media %}<div class="media"><img src="/r/{{ row['token'] }}/search.jpg" alt=""></div>{% endif %}
+      <div>
+        <p class="verdict v-{{ row['verdict'] }}">{{ verdict_text }}</p>
+        {% if confidence_text %}<span class="chip">{{ confidence_text }}</span>{% endif %}
+      </div>
+    </div>
+    {% if meter is defined %}
+    <div class="meter">
+      <div class="label"><span>{{ t('meter_label') }}</span><b>{{ meter }}%</b></div>
+      <div class="track"><span class="knob" id="knob" data-v="{{ meter }}"></span></div>
+      <div class="ends"><span>{{ t('meter_low') }}</span><span>{{ t('meter_high') }}</span></div>
+    </div>
     {% endif %}
+    <p style="margin-bottom:6px">{{ reason_text }}</p>
+    {% if c2pa_text %}<p class="muted" style="margin-top:0">{{ c2pa_text }}</p>{% endif %}
+    <details class="faq" style="border-top:1px solid var(--line); margin-top:10px">
+      <summary><span class="muted">{{ t('details_title') }}</span></summary>
+      <table class="det">{% for k, v in details %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>
+    </details>
+    <p class="muted" style="margin-bottom:0">{{ t('disclaimer') }}</p>
   </div>
+
   {% if admin_verdict_text or row['admin_note'] %}
   <div class="card">
     <strong>{{ t('reviewer') }}</strong>
@@ -34,15 +93,83 @@
     {% if row['admin_note'] %}<p style="white-space:pre-wrap">{{ row['admin_note'] }}</p>{% endif %}
   </div>
   {% endif %}
+
+  <div class="card">
+    <strong>{{ t('search_title') }}</strong>
+    {% if search_links %}
+      <p class="muted">{{ search_help }}</p>
+      <div class="actions">
+        {% for name, url in search_links %}
+        <a class="btn ghost" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ name }} ↗</a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted" style="margin-bottom:0">{{ t('search_gone') }}</p>
+    {% endif %}
+  </div>
+
   {% if just_deleted %}<div class="card"><p style="margin:0">{{ t('deleted_ok') }}</p></div>{% endif %}
+
+  <div class="actions">
+    <a class="btn" href="/">{{ t('check_another') }}</a>
+    <button class="btn ghost" type="button" id="copy" data-url="{{ result_url }}" data-done="{{ t('copied') }}">{{ t('copy_link') }}</button>
+  </div>
+  <p class="muted">🔖 {{ t('save_link') }}</p>
+
   {% if can_delete %}
-  <form class="card" method="post" action="/r/{{ row['token'] }}/delete">
+  <form method="post" action="/r/{{ row['token'] }}/delete" style="margin-top:18px">
     <input type="hidden" name="lang" value="{{ lang }}">
-    <button class="btn" type="submit" style="background:var(--ai)">{{ t('delete_now') }}</button>
+    <button class="btn danger small" type="submit">{{ t('delete_now') }}</button>
     <p class="muted" style="margin-bottom:0">{{ t('delete_help') }}</p>
   </form>
   {% endif %}
-  <p class="muted">🔖 {{ t('save_link') }}</p>
 {% endif %}
-<p><a class="btn" href="/">{{ t('check_another') }}</a></p>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  // While checking: ask the server for the current stage and light up the steps.
+  const steps = document.getElementById('steps');
+  if (steps) {
+    const order = ['credentials', 'detecting', 'deciding'];
+    const items = [...steps.querySelectorAll('li[data-step]')];
+    const frameSub = document.getElementById('framesub');
+    function paint(stage) {
+      let s = stage || 'credentials', frame = null;
+      if (s.startsWith('frame:')) { frame = s.split(':'); s = 'detecting'; }
+      const idx = order.indexOf(s);
+      items.forEach((li, i) => {
+        li.classList.toggle('done', i < idx);
+        li.classList.toggle('active', i === idx);
+        li.querySelector('.dot').textContent = i < idx ? '✓' : '';
+      });
+      if (frame && +frame[2] > 1) {
+        frameSub.textContent = '· ' + steps.dataset.frame.replace('{i}', frame[1]).replace('{n}', frame[2]);
+      }
+    }
+    paint('credentials');
+    async function poll() {
+      try {
+        const r = await fetch('/api/status/' + steps.dataset.token, {cache: 'no-store'});
+        const j = await r.json();
+        if (j.status !== 'processing') { paint('done'); setTimeout(() => location.reload(), 350); return; }
+        paint(j.stage);
+      } catch (e) { /* network hiccup: just try again */ }
+      setTimeout(poll, 1000);
+    }
+    poll();
+  }
+
+  // Result: animate the meter knob, and the "copy link" button.
+  const knob = document.getElementById('knob');
+  if (knob) requestAnimationFrame(() => setTimeout(() => { knob.style.insetInlineStart = knob.dataset.v + '%'; }, 120));
+  const copy = document.getElementById('copy');
+  if (copy) copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(copy.dataset.url); }
+    catch (e) { prompt('', copy.dataset.url); return; }
+    copy.textContent = copy.dataset.done;
+  });
+})();
+</script>
 {% endblock %}

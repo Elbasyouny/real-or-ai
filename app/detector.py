@@ -29,7 +29,13 @@ API_URL = "https://api.sightengine.com/1.0/check.json"
 
 
 class DetectorError(Exception):
-    pass
+    def __init__(self, message: str, code=None):
+        super().__init__(message)
+        self.code = code  # Sightengine error code, e.g. 32 = free plan daily limit
+
+
+# Sightengine codes meaning "your plan's quota is used up" (not a problem with the file)
+QUOTA_CODES = {30, 32, 35}
 
 
 # ---------- video frames ----------
@@ -131,12 +137,15 @@ class SightengineDetector:
                 continue
             raise DetectorError(
                 f"Sightengine error {resp.status_code} {err.get('type')} "
-                f"{err.get('code')}: {err.get('message')}"
+                f"{err.get('code')}: {err.get('message')}",
+                code=err.get("code"),
             )
         raise DetectorError("Sightengine: retries exhausted")
 
-    def check(self, path: Path, kind: str) -> dict:
+    def check(self, path: Path, kind: str, progress=None) -> dict:
         """
+        `progress(i, n)` (optional) is called before frame i of n is checked,
+        so the result page can show live progress.
         Returns {'ai': 0..1, 'deepfake': 0..1, 'frames': n, 'frame_scores': [...]}.
         For videos: the HIGHEST AI-generated score across frames, and the
         MEDIAN deepfake score (one borderline frame shouldn't decide - a real
@@ -148,7 +157,11 @@ class SightengineDetector:
             return {"ai": r["ai"], "deepfake": r["deepfake"], "frames": 1}
         with tempfile.TemporaryDirectory() as tmp:
             frames = extract_frames(path, Path(tmp), settings().video_frames)
-            results = [self._call(f) for f in frames]
+            results = []
+            for i, f in enumerate(frames, 1):
+                if progress:
+                    progress(i, len(frames))
+                results.append(self._call(f))
         return {
             "ai": max(r["ai"] for r in results),
             "deepfake": statistics.median(r["deepfake"] for r in results),
@@ -163,7 +176,9 @@ class FakeDetector:
     def __init__(self, ai: float = 0.5, deepfake: float = 0.05):
         self.ai, self.deepfake = ai, deepfake
 
-    def check(self, path: Path, kind: str) -> dict:
+    def check(self, path: Path, kind: str, progress=None) -> dict:
+        if progress:
+            progress(1, 1)
         if kind == "video":
             frames = extract_frames(path, path.parent, 1)  # still exercises ffmpeg
             for f in frames:

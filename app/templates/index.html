@@ -1,18 +1,106 @@
 {% extends "base.html" %}
+{% block style %}
+  .hero { text-align:center; padding:26px 4px 6px; }
+  .pill { display:inline-block; font-size:13px; color:#c9d2ff; background:rgba(124,92,255,.14);
+    border:1px solid rgba(124,92,255,.35); padding:5px 12px; border-radius:999px; }
+  .hero h1 { font-size:clamp(28px,7.4vw,42px); line-height:1.15; margin:14px 0 10px; letter-spacing:-.6px;
+    background:linear-gradient(90deg,#fff,#c7bfff 55%,#8ee8f7); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .hero p { color:var(--muted); margin:0 auto; max-width:520px; }
+
+  .drop { position:relative; display:block; border:2px dashed #39405a; border-radius:16px; padding:28px 16px;
+    text-align:center; cursor:pointer; transition:border-color .2s, background .2s; background:rgba(255,255,255,.015); }
+  .drop:hover, .drop.over { border-color:var(--accent); background:rgba(124,92,255,.08); }
+  .drop input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; }
+  .drop .icon { width:58px; height:58px; margin:0 auto 10px; border-radius:16px; display:grid; place-items:center;
+    background:linear-gradient(135deg,rgba(124,92,255,.25),rgba(34,211,238,.18)); }
+  .drop strong { display:block; font-size:17px; }
+  .preview { display:none; align-items:center; gap:14px; }
+  .preview.on { display:flex; }
+  .preview .thumb { width:84px; height:84px; border-radius:12px; overflow:hidden; background:#000; flex:none; }
+  .preview .thumb img, .preview .thumb video { width:100%; height:100%; object-fit:cover; }
+  .preview .meta { flex:1; min-width:0; }
+  .preview .name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar { height:8px; background:var(--card2); border-radius:99px; overflow:hidden; margin-top:14px; display:none; }
+  .bar.on { display:block; }
+  .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .2s; }
+
+  .trust { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:4px 0 8px; }
+  .trust div { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 10px; text-align:center; font-size:13px; color:var(--muted); }
+  .trust b { display:block; font-size:20px; margin-bottom:4px; }
+  @media (max-width:420px) { .trust { grid-template-columns:1fr; } .trust div { display:flex; gap:10px; align-items:center; text-align:start; } .trust b { margin:0; } }
+
+  h2.sec { font-size:20px; margin:30px 0 4px; }
+  .steps { display:grid; gap:10px; }
+  .step { display:flex; gap:14px; align-items:flex-start; }
+  .step .n { width:34px; height:34px; border-radius:10px; flex:none; display:grid; place-items:center; font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent2)); }
+  .step p { margin:2px 0 0; color:var(--muted); font-size:15px; }
+  details.faq { border-top:1px solid var(--line); padding:12px 0; }
+  details.faq:first-of-type { border-top:0; }
+  details.faq p { color:var(--muted); margin:8px 0 0; font-size:15px; }
+  .recent a { text-decoration:none; color:var(--ink); }
+{% endblock %}
 {% block content %}
-<p>{{ t('tagline') }}</p>
+<section class="hero">
+  <span class="pill">✨ {{ t('hero_badge') }}</span>
+  <h1>{{ t('hero_title') }}</h1>
+  <p>{{ t('tagline') }}</p>
+</section>
 
-{% if error %}<div class="error">{{ error }}</div>{% endif %}
+{% if error %}<div class="error" style="margin-top:16px">{{ error }}</div>{% endif %}
 
-<form class="card" method="post" action="/check" enctype="multipart/form-data"
-      onsubmit="this.querySelector('button').disabled=true; this.querySelector('button').textContent='{{ t('processing') }}';">
+<form class="card" id="upload" method="post" action="/check" enctype="multipart/form-data"
+      data-max="{{ max_mb * 1024 * 1024 }}" data-too-big="{{ t('too_big', mb=max_mb) }}"
+      data-uploading="{{ t('uploading') }}">
   <input type="hidden" name="lang" value="{{ lang }}">
-  <p style="margin-top:0"><strong>{{ t('choose') }}</strong></p>
-  <input type="file" name="file" accept="image/*,video/*" required>
-  <p class="muted">{{ t('limits', mb=max_mb) }}</p>
-  <p class="muted">{{ t('upload_note') }} <a href="/terms">{{ t('terms') }}</a> · <a href="/privacy">{{ t('privacy') }}</a></p>
-  <button class="btn wide" type="submit">{{ t('submit') }}</button>
+  <label class="drop" id="drop">
+    <input type="file" name="file" id="file" accept="image/*,video/*" required>
+    <div id="pick">
+      <div class="icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg></div>
+      <strong>{{ t('drop_title') }}</strong>
+      <span class="muted">{{ t('drop_sub', mb=max_mb) }}</span>
+    </div>
+    <div class="preview" id="preview">
+      <div class="thumb" id="thumb"></div>
+      <div class="meta">
+        <div class="name" id="fname"></div>
+        <div class="muted" id="fsize"></div>
+        <div class="muted" style="text-decoration:underline">{{ t('change_file') }}</div>
+      </div>
+    </div>
+  </label>
+  <div class="error" id="cerr" style="display:none;margin-top:12px"></div>
+  <div class="bar" id="bar"><i id="barfill"></i></div>
+  <p class="muted" style="margin:12px 0">{{ t('upload_note') }} <a href="/terms">{{ t('terms') }}</a> · <a href="/privacy">{{ t('privacy') }}</a></p>
+  <button class="btn wide" id="go" type="submit">🔍 {{ t('submit') }}</button>
 </form>
+
+<div class="trust">
+  <div><b>🔒</b>{{ t('trust_1') }}</div>
+  <div><b>⚡</b>{{ t('trust_2') }}</div>
+  <div><b>🛡️</b>{{ t('trust_3') }}</div>
+</div>
+
+{% if recent %}
+<div class="card recent">
+  <strong>{{ t('your_checks') }}</strong>
+  <ul class="list">
+    {% for r in recent %}
+    <li><a href="/r/{{ r['token'] }}">{{ '🎬' if r['kind']=='video' else '🖼️' }} {{ t(r['kind']) if r['kind'] in ('image','video') else r['kind'] }}
+      {% if r['verdict'] %} · <span class="v-{{ r['verdict'] }}">{{ vlabel(r['verdict']) }}</span>{% endif %}</a>
+      <div class="muted">{{ r['created_at'][:16].replace('T',' ') }} UTC</div>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<h2 class="sec">{{ t('how_title') }}</h2>
+<div class="card steps">
+  <div class="step"><span class="n">1</span><div><strong>{{ t('how_1_t') }}</strong><p>{{ t('how_1') }}</p></div></div>
+  <div class="step"><span class="n">2</span><div><strong>{{ t('how_2_t') }}</strong><p>{{ t('how_2') }}</p></div></div>
+  <div class="step"><span class="n">3</span><div><strong>{{ t('how_3_t') }}</strong><p>{{ t('how_3') }}</p></div></div>
+</div>
 
 <details class="card howto">
   <summary><strong>{{ t('howto_title') }}</strong></summary>
@@ -28,17 +116,67 @@
   </ul>
 </details>
 
-{% if recent %}
+<h2 class="sec">{{ t('faq_title') }}</h2>
 <div class="card">
-  <strong>{{ t('your_checks') }}</strong>
-  <ul class="list">
-    {% for r in recent %}
-    <li><a href="/r/{{ r['token'] }}">{{ t(r['kind']) if r['kind'] in ('image','video') else r['kind'] }}</a>
-      · <span class="muted">{{ r['created_at'][:16].replace('T',' ') }} UTC</span>
-      {% if r['verdict'] %} · <span class="v-{{ r['verdict'] }}">{{ vlabel(r['verdict']) }}</span>{% endif %}
-    </li>
-    {% endfor %}
-  </ul>
+  <details class="faq"><summary><strong>{{ t('faq_q1') }}</strong></summary><p>{{ t('faq_a1') }}</p></details>
+  <details class="faq"><summary><strong>{{ t('faq_q2') }}</strong></summary><p>{{ t('faq_a2') }}</p></details>
+  <details class="faq"><summary><strong>{{ t('faq_q3') }}</strong></summary><p>{{ t('faq_a3') }}</p></details>
 </div>
-{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Upload page: preview the chosen file, check its size, and upload with a progress bar.
+// Without JavaScript the form still works as a normal upload.
+(function () {
+  const form = document.getElementById('upload'), input = document.getElementById('file');
+  const drop = document.getElementById('drop'), pick = document.getElementById('pick');
+  const preview = document.getElementById('preview'), thumb = document.getElementById('thumb');
+  const cerr = document.getElementById('cerr'), bar = document.getElementById('bar');
+  const fill = document.getElementById('barfill'), go = document.getElementById('go');
+  const max = +form.dataset.max;
+
+  function mb(n) { return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+  function showError(msg) { cerr.textContent = msg; cerr.style.display = msg ? 'block' : 'none'; }
+
+  function show(file) {
+    showError('');
+    if (!file) return;
+    thumb.innerHTML = '';
+    const url = URL.createObjectURL(file);
+    const el = document.createElement(file.type.startsWith('video') ? 'video' : 'img');
+    el.src = url;
+    if (el.tagName === 'VIDEO') { el.muted = true; el.playsInline = true; el.autoplay = true; el.loop = true; }
+    thumb.appendChild(el);
+    document.getElementById('fname').textContent = file.name;
+    document.getElementById('fsize').textContent = mb(file.size);
+    pick.style.display = 'none'; preview.classList.add('on');
+    if (file.size > max) { showError(form.dataset.tooBig); go.disabled = true; } else { go.disabled = false; }
+  }
+
+  input.addEventListener('change', () => show(input.files[0]));
+  ['dragenter', 'dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(e => drop.addEventListener(e, () => drop.classList.remove('over')));
+  drop.addEventListener('drop', ev => {
+    ev.preventDefault();
+    if (ev.dataTransfer.files.length) { input.files = ev.dataTransfer.files; show(input.files[0]); }
+  });
+
+  form.addEventListener('submit', ev => {
+    if (!input.files.length) return;  // let the browser show "please choose a file"
+    ev.preventDefault();
+    go.disabled = true; go.textContent = form.dataset.uploading;
+    bar.classList.add('on');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', form.action);
+    xhr.upload.onprogress = e => { if (e.lengthComputable) fill.style.width = (e.loaded / e.total * 100) + '%'; };
+    xhr.onload = () => {
+      if (xhr.responseURL && xhr.responseURL.indexOf('/r/') !== -1) { location.href = xhr.responseURL; return; }
+      document.open(); document.write(xhr.responseText); document.close();  // show the server's message
+    };
+    xhr.onerror = () => form.submit();  // fall back to a normal upload
+    xhr.send(new FormData(form));
+  });
+})();
+</script>
 {% endblock %}

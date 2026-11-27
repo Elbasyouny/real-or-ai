@@ -18,6 +18,7 @@ import csv
 import hashlib
 import hmac
 import io
+import json
 import logging
 import os
 import secrets
@@ -218,8 +219,26 @@ def result(request: Request, token: str):
     if not row:
         return render(request, "index.html", lang, status_code=404,
                       error=texts.ui("not_found", lang), recent=[])
-    ctx = {"row": row, "processing": row["status"] == "processing"}
+    review = db.get_review(row["id"])
+    has_media = bool(review and review["media_path"] and Path(review["media_path"]).exists())
+    ctx = {"row": row, "processing": row["status"] == "processing",
+           "what": texts.MESSAGES[f"what_{row['kind']}"][lang] if row["kind"] in ("image", "video") else "",
+           "result_url": f"{public_base(request)}/r/{token}"}
     if row["verdict"]:
+        # The meter shows the strongest AI signal we found (Content Credentials saying
+        # "AI" count as 100). It is a detector score, not a probability.
+        if row["reason"] == "ai_c2pa":
+            ctx["meter"] = 100
+        elif row["ai_score"] is not None:
+            ctx["meter"] = round(max(row["ai_score"], row["deepfake_score"] or 0) * 100)
+        ctx["details"] = [
+            (texts.ui("d_ai", lang), f"{row['ai_score']:.2f}" if row["ai_score"] is not None else "–"),
+            (texts.ui("d_df", lang), f"{row['deepfake_score']:.2f}" if row["deepfake_score"] is not None else "–"),
+            (texts.ui("d_frames", lang), str(len(json.loads(row["frame_scores"]))) if row["frame_scores"] else "1"),
+            (texts.ui("d_c2pa", lang),
+             texts.ui("c2pa_yes", lang, by=texts.MESSAGES["by"][lang].format(name=row["c2pa_by"]) if row["c2pa_by"] else "")
+             if row["c2pa_found"] else texts.ui("c2pa_none", lang)),
+        ]
         ctx["verdict_text"] = texts.headline(row["verdict"], row["kind"], lang)
         if row["confidence"]:
             ctx["confidence_text"] = texts.CONFIDENCE[row["confidence"]][lang]
@@ -227,8 +246,7 @@ def result(request: Request, token: str):
         if row["c2pa_found"] and row["reason"] != "ai_c2pa":
             ctx["c2pa_text"] = texts.c2pa_text(lang, row["c2pa_by"])
         # Reverse image search links (only while the file still exists)
-        review = db.get_review(row["id"])
-        if review and review["media_path"] and Path(review["media_path"]).exists():
+        if has_media:
             image_url = quote(f"{public_base(request)}/r/{token}/search.jpg", safe="")
             ctx["search_links"] = [
                 ("Google Lens", f"https://lens.google.com/uploadbyurl?url={image_url}"),
@@ -242,7 +260,17 @@ def result(request: Request, token: str):
         ctx["just_deleted"] = request.query_params.get("deleted") == "1"
     if row["admin_verdict"] or row["admin_note"]:
         ctx["admin_verdict_text"] = texts.VERDICTS.get(row["admin_verdict"] or "", {}).get(lang, "")
+    ctx["has_media"] = has_media
     return render(request, "result.html", lang, **ctx)
+
+
+@app.get("/api/status/{token}")
+def status(token: str):
+    """Polled by the result page every second or so while a check is running."""
+    row = db.get_by_token(token)
+    if not row:
+        raise HTTPException(404, "Not found")
+    return {"status": row["status"], "stage": row["stage"] or "credentials"}
 
 
 def public_base(request: Request) -> str:

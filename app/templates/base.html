@@ -2,61 +2,85 @@
 <html lang="{{ lang }}" dir="{{ dir }}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d14">
   <title>{{ t('title') }}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c5cff'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   {% block head %}{% endblock %}
   <style>
-    :root { --bg:#f6f7f9; --card:#fff; --ink:#16181d; --muted:#5d6470; --line:#e3e6eb;
-            --accent:#1f6feb; --ai:#c62828; --real:#2e7d32; --unclear:#b26a00; }
-    @media (prefers-color-scheme: dark) {
-      :root { --bg:#0f1115; --card:#181b21; --ink:#e9ecf1; --muted:#9aa3af; --line:#2a2f38;
-              --accent:#4c8dff; --ai:#ef5350; --real:#66bb6a; --unclear:#ffb74d; }
+    :root {
+      --bg:#0b0d14; --bg2:#11141d; --card:#151926; --card2:#1b2030; --line:#262c3d;
+      --ink:#eef1f7; --muted:#97a0b3; --faint:#6b7488;
+      --accent:#7c5cff; --accent2:#22d3ee;
+      --ai:#ff5a6e; --real:#2fd3a0; --unclear:#ffb547;
+      --radius:18px;
     }
     * { box-sizing:border-box; }
-    body { margin:0; background:var(--bg); color:var(--ink);
-           font:16px/1.55 system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif; }
-    main { max-width:640px; margin:0 auto; padding:20px 16px 48px; }
-    header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
-    header a.home { color:var(--ink); text-decoration:none; font-weight:700; font-size:20px; }
-    .langs a { color:var(--muted); text-decoration:none; padding:4px 8px; border-radius:6px; }
-    .langs a.on { background:var(--card); color:var(--ink); border:1px solid var(--line); }
-    .card { background:var(--card); border:1px solid var(--line); border-radius:14px;
-            padding:18px; margin:16px 0; }
+    html { -webkit-text-size-adjust:100%; }
+    body { margin:0; color:var(--ink); background:var(--bg);
+      font:16px/1.6 system-ui,-apple-system,"Segoe UI","SF Pro Text",Tahoma,"Noto Sans Arabic",Arial,sans-serif;
+      background-image:
+        radial-gradient(900px 500px at 85% -10%, rgba(124,92,255,.22), transparent 60%),
+        radial-gradient(700px 420px at -10% 10%, rgba(34,211,238,.12), transparent 60%);
+      background-attachment: fixed; min-height:100vh; }
+    a { color:#a9b7ff; }
+    main { max-width:680px; margin:0 auto; padding:16px 18px 56px; }
+    header.top { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:6px 0 10px; }
+    .brand { display:flex; align-items:center; gap:10px; color:var(--ink); text-decoration:none; font-weight:800; font-size:18px; letter-spacing:-.2px; }
+    .logo { width:34px; height:34px; border-radius:10px; display:grid; place-items:center;
+      background:linear-gradient(135deg,var(--accent),var(--accent2)); box-shadow:0 6px 18px rgba(124,92,255,.35); }
+    .langs { display:flex; background:var(--card); border:1px solid var(--line); border-radius:999px; padding:3px; }
+    .langs a { color:var(--muted); text-decoration:none; padding:5px 12px; border-radius:999px; font-size:14px; }
+    .langs a.on { background:var(--card2); color:var(--ink); }
+
+    .card { background:linear-gradient(180deg,var(--card),var(--bg2)); border:1px solid var(--line);
+      border-radius:var(--radius); padding:20px; margin:16px 0; }
     .muted { color:var(--muted); font-size:14px; }
-    .btn { display:inline-block; background:var(--accent); color:#fff; border:0; border-radius:10px;
-           padding:12px 20px; font-size:17px; font-weight:600; text-decoration:none; cursor:pointer; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:0; cursor:pointer;
+      background:linear-gradient(135deg,var(--accent),#5b8cff); color:#fff; border-radius:14px;
+      padding:13px 22px; font:600 16px/1.2 inherit; text-decoration:none;
+      box-shadow:0 8px 24px rgba(124,92,255,.35); transition:transform .15s, opacity .15s; }
+    .btn:active { transform:scale(.98); }
+    .btn[disabled] { opacity:.55; cursor:default; }
     .btn.wide { width:100%; }
-    input[type=file] { width:100%; padding:14px; border:2px dashed var(--line); border-radius:12px;
-                       background:var(--bg); color:var(--ink); font-size:15px; }
-    label.check { display:flex; gap:10px; align-items:flex-start; margin:14px 0; font-size:15px; }
-    label.check input { width:20px; height:20px; margin-top:2px; flex:none; }
-    .error { background:#fdecea; color:#8a1c1c; border-radius:10px; padding:12px; }
-    .verdict { font-size:22px; font-weight:700; margin:0 0 6px; }
+    .btn.ghost { background:var(--card2); box-shadow:none; border:1px solid var(--line); color:var(--ink); }
+    .btn.danger { background:transparent; box-shadow:none; border:1px solid rgba(255,90,110,.5); color:var(--ai); }
+    .btn.small { padding:9px 14px; font-size:14px; border-radius:11px; }
+    .error { background:rgba(255,90,110,.12); border:1px solid rgba(255,90,110,.4); color:#ffb3bd; border-radius:14px; padding:12px 14px; }
+    .verdict { font-size:22px; font-weight:800; margin:0 0 6px; }
     .v-ai { color:var(--ai); } .v-real { color:var(--real); } .v-unclear { color:var(--unclear); }
     ul.list { list-style:none; padding:0; margin:0; }
-    ul.list li { padding:8px 0; border-top:1px solid var(--line); }
+    ul.list li { padding:10px 0; border-top:1px solid var(--line); }
     ul.list li:first-child { border-top:0; }
-    details.howto summary { cursor:pointer; list-style:none; }
-    details.howto summary::after { content:" ▾"; color:var(--muted); }
-    details.howto[open] summary::after { content:" ▴"; }
-    footer { margin-top:28px; text-align:center; }
+    label.check { display:flex; gap:10px; align-items:flex-start; margin:14px 0; font-size:15px; }
+    label.check input { width:20px; height:20px; margin-top:3px; flex:none; accent-color:var(--accent); }
+    details.howto summary, details.faq summary { cursor:pointer; list-style:none; display:flex; justify-content:space-between; gap:10px; }
+    details summary::-webkit-details-marker { display:none; }
+    details.howto summary::after, details.faq summary::after { content:"+"; color:var(--muted); font-size:20px; line-height:1; }
+    details.howto[open] summary::after, details.faq[open] summary::after { content:"–"; }
+    input, select, textarea { color:var(--ink); }
+    footer { margin-top:34px; text-align:center; color:var(--faint); font-size:13px; }
     footer a { color:var(--muted); }
     {% block style %}{% endblock %}
   </style>
 </head>
 <body>
 <main>
-  <header>
-    <a class="home" href="/">{{ t('title') }}</a>
+  <header class="top">
+    <a class="brand" href="/">
+      <span class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/><path d="M8.5 11.2l1.8 1.8 3.4-3.6"/></svg></span>
+      <span>{{ t('title') }}</span>
+    </a>
     <nav class="langs">
-      <a href="?lang=ar" class="{{ 'on' if lang=='ar' }}">العربية</a>
-      <a href="?lang=en" class="{{ 'on' if lang=='en' }}">English</a>
+      <a href="?lang=ar" class="{{ 'on' if lang=='ar' }}">عربي</a>
+      <a href="?lang=en" class="{{ 'on' if lang=='en' }}">EN</a>
     </nav>
   </header>
   {% block content %}{% endblock %}
-  <footer class="muted">
+  <footer>
     <a href="/terms">{{ t('terms') }}</a> · <a href="/privacy">{{ t('privacy') }}</a>{% if support %} · {{ t('contact', support=support) }}{% endif %}
   </footer>
 </main>
+{% block scripts %}{% endblock %}
 </body>
 </html>

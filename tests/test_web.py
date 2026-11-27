@@ -58,7 +58,7 @@ def test_image_check_end_to_end(client, jpeg, monkeypatch):
     upload(client, jpeg, "image/jpeg")
     assert db.recent_requests()[0]["is_repeat"] == 1
     # ...and both checks are listed on their home page
-    assert client.get("/").text.count("/r/") == 2
+    assert client.get("/").text.count('href="/r/') == 2
 
 
 def test_video_check(client, mp4, monkeypatch):
@@ -71,7 +71,7 @@ def test_video_check(client, mp4, monkeypatch):
 
 def test_detector_failure_gives_unclear(client, jpeg, monkeypatch):
     class Broken:
-        def check(self, path, kind):
+        def check(self, path, kind, progress=None):
             raise RuntimeError("service down")
     monkeypatch.setattr("app.worker.get_detector", lambda: Broken())
     r = upload(client, jpeg, "image/jpeg")
@@ -307,3 +307,24 @@ def test_must_accept_terms_before_using(jpeg):
         assert row["accepted_at"] and row["accepted_version"] == "2026-11-27"
         # Arabic version of the gate
         assert "قبل أن تبدأ" in TestClient(app).get("/?lang=ar").text
+
+
+def test_live_status_and_meter(client, jpeg, monkeypatch):
+    set_scores(monkeypatch, 0.97, 0.02)
+    loc = upload(client, jpeg, "image/jpeg").headers["location"]
+    token = loc.rsplit("/", 1)[1]
+    assert client.get(f"/api/status/{token}").json() == {"status": "done", "stage": "done"}
+    assert client.get("/api/status/nope").status_code == 404
+    page = client.get(loc + "?lang=en").text
+    assert 'data-v="97"' in page and "AI signal strength" in page and "Technical details" in page
+
+
+def test_quota_used_up_says_try_tomorrow(client, jpeg, monkeypatch):
+    from app.detector import DetectorError
+    class OutOfQuota:
+        def check(self, path, kind, progress=None):
+            raise DetectorError("Sightengine error 400 usage_limit 32: daily limit", code=32)
+    monkeypatch.setattr("app.worker.get_detector", lambda: OutOfQuota())
+    loc = upload(client, jpeg, "image/jpeg").headers["location"]
+    page = client.get(loc + "?lang=en").text
+    assert "free checking capacity is used up" in page and "Unclear" in page

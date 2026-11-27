@@ -86,7 +86,7 @@ def connect():
 
 # Columns added after the first version. init() adds them to an existing database.
 NEW_COLUMNS = {
-    "requests": {"confidence": "TEXT", "frame_scores": "TEXT"},
+    "requests": {"confidence": "TEXT", "frame_scores": "TEXT", "stage": "TEXT"},
     "users": {"accepted_at": "TEXT", "accepted_version": "TEXT"},
 }
 

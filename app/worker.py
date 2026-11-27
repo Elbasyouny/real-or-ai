@@ -12,22 +12,31 @@ from pathlib import Path
 
 from . import c2pa_check, db
 from .config import settings
-from .detector import get_detector
+from .detector import QUOTA_CODES, get_detector
 from .verdict import decide
 
 log = logging.getLogger(__name__)
 
 
 def process(request_id: int, path: Path, kind: str, phone: str | None = None) -> None:
+    # `stage` lets the result page show live progress while we work
+    db.update_request(request_id, stage="credentials")
     c2 = c2pa_check.read_credentials(path)
-    scores, error = None, None
+    scores, error, quota = None, None, False
+    db.update_request(request_id, stage="detecting")
     try:
-        scores = get_detector().check(path, kind)
+        scores = get_detector().check(
+            path, kind,
+            progress=lambda i, n: db.update_request(request_id, stage=f"frame:{i}:{n}"))
     except Exception as exc:
         error = str(exc)[:300]
+        quota = getattr(exc, "code", None) in QUOTA_CODES
         log.warning("Detector failed for request %s: %s", request_id, error)
 
+    db.update_request(request_id, stage="deciding")
     verdict, reason, confidence = decide(c2, scores)
+    if quota and reason == "failed":
+        reason = "busy"  # tell the user to come back tomorrow, not "we couldn't analyse"
     db.update_request(
         request_id,
         status="done" if (scores or reason == "ai_c2pa") else "failed",
@@ -41,6 +50,7 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None) ->
         c2pa_found=int(bool(c2.get("found"))),
         c2pa_by=c2pa_check.display_name(c2),
         error=error,
+        stage="done",
     )
     if settings().review_hours > 0:
         db.add_review(request_id, phone, str(path), kind)
