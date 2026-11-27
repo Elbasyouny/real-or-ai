@@ -405,16 +405,77 @@ def setup_save(request: Request, admin_password: str = Form(""),
 
 # ---------- admin ----------
 
-security = HTTPBasic()
+security = HTTPBasic(auto_error=False)
+ADMIN_COOKIE = "admin_session"
+_failed_logins: list[float] = []  # times of recent wrong passwords (anti-guessing)
 
 
-def admin(creds: HTTPBasicCredentials = Depends(security)) -> None:
+class NeedLogin(Exception):
+    def __init__(self, next_path: str):
+        self.next_path = next_path
+
+
+@app.exception_handler(NeedLogin)
+def _to_login(request: Request, exc: NeedLogin):
+    return RedirectResponse(f"/admin/login?next={quote(exc.next_path, safe='/')}", status_code=303)
+
+
+def admin_session_value() -> str:
+    """Cookie value proving the admin logged in. Changes if the password changes."""
+    key = settings().admin_password.encode()
+    return hmac.new(key, b"admin-session-v1", hashlib.sha256).hexdigest()
+
+
+def password_ok(given: str) -> bool:
     pw = settings().admin_password
-    ok = bool(pw) and creds.username == "admin" and secrets.compare_digest(
-        creds.password.encode(), pw.encode())
-    if not ok:
-        raise HTTPException(401, "Wrong user name or password",
-                            headers={"WWW-Authenticate": "Basic"})
+    return bool(pw) and secrets.compare_digest(given.encode(), pw.encode())
+
+
+def admin(request: Request, creds: HTTPBasicCredentials | None = Depends(security)) -> None:
+    """Allow the admin in with the login cookie (or, for tools, the old user/password header)."""
+    if settings().admin_password:
+        cookie = request.cookies.get(ADMIN_COOKIE, "")
+        if cookie and secrets.compare_digest(cookie, admin_session_value()):
+            return
+        if creds and creds.username == "admin" and password_ok(creds.password):
+            return
+    raise NeedLogin(request.url.path)
+
+
+def too_many_failures() -> bool:
+    now = time.time()
+    _failed_logins[:] = [t for t in _failed_logins if now - t < 600]
+    return len(_failed_logins) >= 10  # 10 wrong passwords in 10 minutes -> wait
+
+
+@app.get("/admin/login", response_class=HTMLResponse)
+def admin_login_page(request: Request, next: str = "/admin"):
+    return render(request, "login.html", "en", next=next if next.startswith("/admin") else "/admin")
+
+
+@app.post("/admin/login")
+def admin_login(request: Request, password: str = Form(""), next: str = Form("/admin")):
+    target = next if next.startswith("/admin") and not next.startswith("/admin/login") else "/admin"
+    if too_many_failures():
+        return render(request, "login.html", "en", next=target, status_code=429,
+                      error="Too many wrong attempts. Wait 10 minutes and try again.")
+    if not password_ok(password):
+        _failed_logins.append(time.time())
+        time.sleep(1)  # slows down guessing
+        return render(request, "login.html", "en", next=target, status_code=401,
+                      error="Wrong password.")
+    resp = RedirectResponse(target, status_code=303)
+    https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    resp.set_cookie(ADMIN_COOKIE, admin_session_value(), max_age=3600 * 24 * 30,
+                    httponly=True, samesite="lax", secure=https)
+    return resp
+
+
+@app.get("/admin/logout")
+def admin_logout():
+    resp = RedirectResponse("/admin/login", status_code=303)
+    resp.delete_cookie(ADMIN_COOKIE)
+    return resp
 
 
 def csrf_token() -> str:

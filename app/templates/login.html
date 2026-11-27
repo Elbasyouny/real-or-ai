@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<form class="card" method="post" action="/admin/login" style="max-width:420px;margin:40px auto">
+  <h2 style="margin-top:0">🔐 Admin login</h2>
+  {% if error %}<div class="error" style="margin-bottom:12px">{{ error }}</div>{% endif %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <label>Password<br>
+    <input name="password" type="password" required autofocus autocomplete="current-password"
+           style="width:100%;padding:12px;margin:6px 0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);font-size:16px">
+  </label>
+  <button class="btn wide" type="submit">Log in</button>
+  <p class="muted" style="margin-bottom:0">You'll stay logged in on this device for 30 days.</p>
+</form>
+{% endblock %}

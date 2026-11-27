@@ -100,9 +100,43 @@ def test_daily_limit(client, jpeg, monkeypatch):
 
 
 def test_admin_needs_password(client):
-    assert client.get("/admin").status_code == 401
-    assert client.get("/admin", auth=("admin", "wrong")).status_code == 401
+    import app.main as m
+    m._failed_logins.clear()
+    # Not logged in -> sent to the login page (works in every browser, no popup)
+    r = client.get("/admin", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/admin/login")
+    assert client.get("/admin/media/1", follow_redirects=False).headers["location"].startswith("/admin/login")
+    assert client.get("/admin", auth=("admin", "wrong"), follow_redirects=False).status_code == 303
+    assert "Admin login" in client.get("/admin/login").text
+    # Wrong password
+    bad = client.post("/admin/login", data={"password": "nope", "next": "/admin/stats"})
+    assert bad.status_code == 401 and "Wrong password" in bad.text
+    # Right password -> cookie -> admin pages open, and we land where we wanted to go
+    ok = client.post("/admin/login", data={"password": "test-admin-pw", "next": "/admin/stats"},
+                     follow_redirects=False)
+    assert ok.status_code == 303 and ok.headers["location"] == "/admin/stats"
+    assert client.get("/admin").status_code == 200
+    assert "came back" in client.get("/admin/stats").text
+    # Log out -> locked again
+    client.get("/admin/logout")
+    assert client.get("/admin", follow_redirects=False).status_code == 303
+    # Header login still works for tools/tests
     assert client.get("/admin", auth=ADMIN).status_code == 200
+    # Never redirect outside the admin area after login
+    evil = client.post("/admin/login", data={"password": "test-admin-pw", "next": "https://evil.example"},
+                       follow_redirects=False)
+    assert evil.headers["location"] == "/admin"
+
+
+def test_login_guessing_is_slowed_down(client, monkeypatch):
+    import app.main as m
+    m._failed_logins.clear()
+    monkeypatch.setattr("app.main.time.sleep", lambda s: None)
+    for _ in range(10):
+        client.post("/admin/login", data={"password": "guess"})
+    r = client.post("/admin/login", data={"password": "test-admin-pw"})
+    assert r.status_code == 429 and "Too many wrong attempts" in r.text
+    m._failed_logins.clear()
 
 
 def test_admin_review_shows_on_user_page(client, jpeg, monkeypatch):
