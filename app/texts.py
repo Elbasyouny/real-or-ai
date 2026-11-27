@@ -149,6 +149,11 @@ MESSAGES = {
 # Text for the website (the user picks Arabic or English with a button)
 UI = {
     "title": {"ar": "حقيقي أم ذكاء اصطناعي؟", "en": "Real or AI?"},
+    "beta": {"ar": "تجريبي", "en": "Beta"},
+    "beta_note": {
+        "ar": "نسخة تجريبية: ما زلنا نختبر هذا الموقع، وقد تكون النتائج خاطئة. لا تعتمد عليها وحدها.",
+        "en": "Beta: we're still testing this site and results can be wrong. Don't rely on them alone.",
+    },
     "tagline": {
         "ar": "ارفع صورة أو فيديو (مثلاً محفوظ من تيك توك أو إنستغرام) وسنخبرك إن كان على الأرجح مُولّداً أو مُعدّلاً بالذكاء الاصطناعي.",
         "en": "Upload a photo or video (e.g. saved from TikTok or Instagram) and we'll tell you if it's likely AI-generated or AI-altered.",

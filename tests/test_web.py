@@ -444,3 +444,14 @@ def test_metadata_evidence_on_result_page(client, tmp_path, monkeypatch):
     page = client.get(upload(client, p, "image/png").headers["location"] + "?lang=en").text
     assert "hidden details (metadata) name an AI tool: Stable Diffusion settings" in page
     assert 'data-v="100"' in page
+
+
+def test_every_page_says_beta(client):
+    """The site must always say it's in beta, in both languages, on every page."""
+    for path in ("/", "/pricing", "/privacy", "/terms"):
+        for lang, word in (("en", "Beta"), ("ar", "نسخة تجريبية")):
+            page = client.get(path, params={"lang": lang}).text
+            assert word in page and 'class="betabar"' in page, (path, lang)
+    assert "Beta" in client.get("/admin/login").text  # owner-only page, English only
+    client.cookies.clear()  # a brand-new visitor sees the terms gate first: it must say beta too
+    assert "Beta" in client.get("/", params={"lang": "en"}).text
