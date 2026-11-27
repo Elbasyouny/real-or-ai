@@ -426,7 +426,7 @@ UI = {
     "eng_real": {"ar": "حقيقي", "en": "Real"},
     "eng_unclear": {"ar": "غير متأكد", "en": "Not sure"},
     "eng_error": {"ar": "تعذّر عليه الفحص هذه المرة", "en": "Couldn't check it this time"},
-    "eng_busy": {"ar": "وصل لحده اليومي", "en": "Reached its daily limit"},
+    "eng_busy": {"ar": "غير متاح حالياً (وصل لحده)", "en": "Not available right now (limit reached)"},
     "engine_pct": {"ar": "مؤشر الذكاء الاصطناعي: {pct}%", "en": "AI signal: {pct}%"},
     "engines_summary": {
         "ar": "المحركات: {n} · ذكاء اصطناعي: {ai} · حقيقي: {real} · غير متأكد: {unsure}",
