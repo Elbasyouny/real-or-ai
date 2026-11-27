@@ -42,6 +42,16 @@
   details.faq:first-of-type { border-top:0; }
   details.faq p { color:var(--muted); margin:8px 0 0; font-size:15px; }
   .recent a { text-decoration:none; color:var(--ink); }
+  .tabs { display:flex; gap:6px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:4px; margin:16px 0 -6px; }
+  .tabs button { flex:1; border:0; background:transparent; color:var(--muted); font:600 14px/1.2 inherit; padding:10px 6px;
+    border-radius:10px; cursor:pointer; }
+  .tabs button.on { background:var(--card2); color:var(--ink); box-shadow:0 2px 10px rgba(0,0,0,.25); }
+  .tabs .soon { font-size:10px; font-weight:800; color:#1a1200; background:var(--unclear); border-radius:99px; padding:1px 6px; vertical-align:middle; }
+  textarea.paste { width:100%; min-height:170px; padding:12px; font-family:inherit; font-size:15px; line-height:1.5; border-radius:14px;
+    border:1px solid var(--line); background:var(--bg); color:var(--ink); resize:vertical; }
+  .count { text-align:end; font-size:12px; color:var(--faint); margin-top:4px; }
+  .soonbox { display:none; text-align:center; padding:26px 10px; border:2px dashed #39405a; border-radius:16px; color:var(--muted); }
+  .preview .thumb.icon { display:grid; place-items:center; font-size:38px; background:var(--card2); }
 {% endblock %}
 {% block content %}
 <section class="hero">
@@ -52,16 +62,26 @@
 
 {% if error %}<div class="error" style="margin-top:16px">{{ error }}</div>{% endif %}
 
-<form class="card" id="upload" method="post" action="/check" enctype="multipart/form-data"
+<div class="tabs" id="tabs" role="tablist">
+  <button type="button" role="tab" data-tab="media" class="on">📷 {{ t('tab_media') }}</button>
+  <button type="button" role="tab" data-tab="audio">🎙️ {{ t('tab_voice') }}{% if not avail['audio'] %} <span class="soon">{{ t('soon') }}</span>{% endif %}</button>
+  <button type="button" role="tab" data-tab="text">📝 {{ t('tab_text') }}{% if not avail['text'] %} <span class="soon">{{ t('soon') }}</span>{% endif %}</button>
+</div>
+
+<div class="card" id="checker" data-start="{{ tab or 'media' }}"
+     data-avail='{{ {"media": avail["image"] or avail["video"], "audio": avail["audio"], "text": avail["text"]} | tojson }}'>
+{% if left > 0 or is_admin %}
+<form id="upload" method="post" action="/check" enctype="multipart/form-data"
       data-max="{{ max_mb * 1024 * 1024 }}" data-too-big="{{ t('too_big', mb=max_mb) }}"
       data-uploading="{{ t('uploading') }}">
   <input type="hidden" name="lang" value="{{ lang }}">
   <label class="drop" id="drop">
-    <input type="file" name="file" id="file" accept="image/*,video/*" required>
+    <input type="file" name="file" id="file" accept="image/*,video/*,audio/*" required
+           data-accept-media="image/*,video/*" data-accept-audio="audio/*,.opus,.ogg,.m4a,.mp3,.wav,.aac,.amr">
     <div id="pick">
       <div class="icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg></div>
-      <strong>{{ t('drop_title') }}</strong>
-      <span class="muted">{{ t('drop_sub', mb=max_mb) }}</span>
+      <strong id="droptitle" data-media="{{ t('drop_title') }}" data-audio="{{ t('drop_title_voice') }}">{{ t('drop_title') }}</strong>
+      <span class="muted" id="dropsub" data-media="{{ t('drop_sub', mb=max_mb) }}" data-audio="{{ t('drop_sub_voice', sec=audio_sec) }}">{{ t('drop_sub', mb=max_mb) }}</span>
     </div>
     <div class="preview" id="preview">
       <div class="thumb" id="thumb"></div>
@@ -75,17 +95,29 @@
   <div class="error" id="cerr" style="display:none;margin-top:12px"></div>
   <div class="bar" id="bar"><i id="barfill"></i></div>
   <p class="muted" style="margin:12px 0">{{ t('upload_note') }} <a href="/terms">{{ t('terms') }}</a> · <a href="/privacy">{{ t('privacy') }}</a></p>
-  {% if left > 0 or is_admin %}
   <button class="btn wide" id="go" type="submit">🔍 {{ t('submit') }}</button>
-  <p class="muted" style="text-align:center;margin:10px 0 0">
-    {% if is_admin %}👑 {{ t('admin_unlimited') }}{% else %}
-    <span class="quota">{% for i in range(free_total) %}<i class="{{ 'on' if i < left }}"></i>{% endfor %}</span>
-    {{ t('free_left', left=left, total=free_total) }}{% endif %}</p>
-  {% else %}
-  <p style="text-align:center;margin:4px 0 12px"><strong>{{ t('free_used', total=free_total) }}</strong></p>
-  <a class="btn wide" href="/pricing">⭐ {{ t('get_more') }}</a>
-  {% endif %}
 </form>
+
+<form id="textform" method="post" action="/check">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  <textarea class="paste" name="text" id="pastebox" minlength="{{ text_min }}" maxlength="{{ text_max }}"
+            placeholder="{{ t('text_placeholder', n=text_min) }}" required>{{ text_value or '' }}</textarea>
+  <div class="count" id="count" data-min="{{ text_min }}"></div>
+  <p class="muted" style="margin:10px 0 12px">{{ t('text_warning') }}</p>
+  <button class="btn wide" type="submit">🔍 {{ t('submit') }}</button>
+</form>
+
+<div class="soonbox" id="soonbox">🛠️ {{ t('kind_unavailable') }}</div>
+
+<p class="muted" style="text-align:center;margin:10px 0 0">
+  {% if is_admin %}👑 {{ t('admin_unlimited') }}{% else %}
+  <span class="quota">{% for i in range(free_total) %}<i class="{{ 'on' if i < left }}"></i>{% endfor %}</span>
+  {{ t('free_left', left=left, total=free_total) }}{% endif %}</p>
+{% else %}
+<p style="text-align:center;margin:4px 0 12px"><strong>{{ t('free_used', total=free_total) }}</strong></p>
+<a class="btn wide" href="/pricing">⭐ {{ t('get_more') }}</a>
+{% endif %}
+</div>
 
 <div class="trust">
   <div><b>🔒</b>{{ t('trust_1') }}</div>
@@ -98,7 +130,7 @@
   <strong>{{ t('your_checks') }}</strong>
   <ul class="list">
     {% for r in recent %}
-    <li><a href="/r/{{ r['token'] }}">{{ '🎬' if r['kind']=='video' else '🖼️' }} {{ t(r['kind']) if r['kind'] in ('image','video') else r['kind'] }}
+    <li><a href="/r/{{ r['token'] }}">{{ {'video': '🎬', 'audio': '🎙️', 'text': '📝'}.get(r['kind'], '🖼️') }} {{ t(r['kind']) if r['kind'] in ('image','video','audio','text') else r['kind'] }}
       {% if r['verdict'] %} · <span class="v-{{ r['verdict'] }}">{{ vlabel(r['verdict']) }}</span>{% endif %}</a>
       <div class="muted">{{ r['created_at'][:16].replace('T',' ') }} UTC</div>
     </li>
@@ -138,10 +170,32 @@
 
 {% block scripts %}
 <script>
-// Upload page: preview the chosen file, check its size, and upload with a progress bar.
-// Without JavaScript the form still works as a normal upload.
+// Upload page: tabs (photo/video, voice, text), file preview, size check, and upload
+// with a progress bar. Without JavaScript the forms still work as normal forms.
 (function () {
+  const checker = document.getElementById('checker');
   const form = document.getElementById('upload'), input = document.getElementById('file');
+  const textform = document.getElementById('textform'), soon = document.getElementById('soonbox');
+  const avail = checker ? JSON.parse(checker.dataset.avail) : {};
+  const tabs = document.querySelectorAll('#tabs [data-tab]');
+
+  function setTab(name) {
+    tabs.forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    if (!form) return;  // no free checks left today: only the "get more" button shows
+    const ok = !!avail[name];
+    form.style.display = (name !== 'text' && ok) ? '' : 'none';
+    textform.style.display = (name === 'text' && ok) ? '' : 'none';
+    soon.style.display = ok ? 'none' : 'block';
+    if (name !== 'text') {
+      const key = name === 'audio' ? 'audio' : 'media';
+      input.accept = input.dataset[name === 'audio' ? 'acceptAudio' : 'acceptMedia'];
+      ['droptitle', 'dropsub'].forEach(id => { const el = document.getElementById(id); el.textContent = el.dataset[key]; });
+      reset();
+    }
+  }
+  tabs.forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+  if (!form) { setTab(checker ? checker.dataset.start : 'media'); return; }
   const drop = document.getElementById('drop'), pick = document.getElementById('pick');
   const preview = document.getElementById('preview'), thumb = document.getElementById('thumb');
   const cerr = document.getElementById('cerr'), bar = document.getElementById('bar');
@@ -150,16 +204,21 @@
 
   function mb(n) { return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
   function showError(msg) { cerr.textContent = msg; cerr.style.display = msg ? 'block' : 'none'; }
+  function reset() { input.value = ''; preview.classList.remove('on'); pick.style.display = ''; showError(''); go.disabled = false; }
 
   function show(file) {
     showError('');
     if (!file) return;
-    thumb.innerHTML = '';
-    const url = URL.createObjectURL(file);
-    const el = document.createElement(file.type.startsWith('video') ? 'video' : 'img');
-    el.src = url;
-    if (el.tagName === 'VIDEO') { el.muted = true; el.playsInline = true; el.autoplay = true; el.loop = true; }
-    thumb.appendChild(el);
+    thumb.innerHTML = ''; thumb.classList.remove('icon');
+    const isAudio = file.type.startsWith('audio') || /\.(opus|ogg|m4a|mp3|wav|aac|amr|flac)$/i.test(file.name);
+    if (isAudio) {
+      thumb.classList.add('icon'); thumb.textContent = '🎙️';
+    } else {
+      const el = document.createElement(file.type.startsWith('video') ? 'video' : 'img');
+      el.src = URL.createObjectURL(file);
+      if (el.tagName === 'VIDEO') { el.muted = true; el.playsInline = true; el.autoplay = true; el.loop = true; }
+      thumb.appendChild(el);
+    }
     document.getElementById('fname').textContent = file.name;
     document.getElementById('fsize').textContent = mb(file.size);
     pick.style.display = 'none'; preview.classList.add('on');
@@ -189,6 +248,14 @@
     xhr.onerror = () => form.submit();  // fall back to a normal upload
     xhr.send(new FormData(form));
   });
+
+  // Text tab: live character count
+  const box = document.getElementById('pastebox'), count = document.getElementById('count');
+  function counted() { const n = box.value.trim().length, min = +count.dataset.min;
+    count.textContent = n + (n < min ? ' / ' + min : ''); }
+  box.addEventListener('input', counted); counted();
+
+  setTab(checker.dataset.start);
 })();
 </script>
 {% endblock %}

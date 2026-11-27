@@ -29,8 +29,16 @@ def upload(client, path, ctype, lang="en"):
                            follow_redirects=False)
 
 
+def use_detector(monkeypatch, *detectors):
+    """Run checks with these fake detectors as Engine 1, Engine 2... (no API calls)."""
+    from app.engines import KINDS, Engine
+    engines = [Engine(f"fake{i}", f"Fake {i}", i, frozenset(KINDS), True, d)
+               for i, d in enumerate(detectors, 1)]
+    monkeypatch.setattr("app.worker.engines_for", lambda kind, admin: engines)
+
+
 def set_scores(monkeypatch, ai, df):
-    monkeypatch.setattr("app.worker.get_detector", lambda: FakeDetector(ai, df))
+    use_detector(monkeypatch, FakeDetector(ai, df))
 
 
 def test_home_page_in_both_languages(client):
@@ -74,7 +82,7 @@ def test_detector_failure_gives_unclear(client, jpeg, monkeypatch):
     class Broken:
         def check(self, path, kind, progress=None):
             raise RuntimeError("service down")
-    monkeypatch.setattr("app.worker.get_detector", lambda: Broken())
+    use_detector(monkeypatch, Broken())
     r = upload(client, jpeg, "image/jpeg")
     assert "Unclear" in client.get(r.headers["location"] + "?lang=en").text
     row = db.recent_requests()[0]
@@ -359,7 +367,7 @@ def test_quota_used_up_says_try_tomorrow(client, jpeg, monkeypatch):
     class OutOfQuota:
         def check(self, path, kind, progress=None):
             raise DetectorError("Sightengine error 400 usage_limit 32: daily limit", code=32)
-    monkeypatch.setattr("app.worker.get_detector", lambda: OutOfQuota())
+    use_detector(monkeypatch, OutOfQuota())
     loc = upload(client, jpeg, "image/jpeg").headers["location"]
     page = client.get(loc + "?lang=en").text
     assert "free checking capacity is used up" in page and "Unclear" in page
@@ -388,7 +396,7 @@ def test_failed_checks_dont_use_up_free_checks(client, jpeg, monkeypatch):
     class Broken:
         def check(self, path, kind, progress=None):
             raise RuntimeError("down")
-    monkeypatch.setattr("app.worker.get_detector", lambda: Broken())
+    use_detector(monkeypatch, Broken())
     upload(client, jpeg, "image/jpeg")
     assert "3 of 3 free checks left" in client.get("/?lang=en").text
 
@@ -420,6 +428,8 @@ def test_pricing_interest_is_recorded_without_charging(client):
 
 def test_detector_plan_budget_is_enforced(client, jpeg, monkeypatch):
     monkeypatch.setenv("DETECTOR", "sightengine")
+    monkeypatch.setenv("SIGHTENGINE_API_USER", "u")
+    monkeypatch.setenv("SIGHTENGINE_API_SECRET", "s")
     monkeypatch.setenv("PLAN_OPS_PER_DAY", "20")
     settings.cache_clear()
     db.add_api_usage(15)  # 5 operations left; a photo needs 10

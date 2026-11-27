@@ -9,6 +9,7 @@ Three tables:
               DELETED (with the media file) after REVIEW_HOURS.
 """
 import hashlib
+import json
 import hmac
 import sqlite3
 from contextlib import contextmanager
@@ -74,6 +75,23 @@ CREATE TABLE IF NOT EXISTS api_usage (
     operations  INTEGER NOT NULL,
     note        TEXT
 );
+-- what each detection engine said about each check ("Engine 1", "Engine 2", ...)
+CREATE TABLE IF NOT EXISTS engine_results (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id  INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    day         TEXT NOT NULL,       -- Kuwait date
+    engine      TEXT NOT NULL,       -- e.g. sightengine, aiornot (never shown to visitors)
+    number      INTEGER NOT NULL,    -- the public name: "Engine <number>"
+    kind        TEXT,
+    status      TEXT NOT NULL,       -- ok / error / busy (daily limit or plan quota)
+    ai_score    REAL,                -- 0..1, chance it's AI-made (as this engine sees it)
+    deepfake_score REAL,             -- 0..1 face-swap score, if the engine gives one
+    label       TEXT,                -- ai / real / unclear, by our thresholds
+    extra       TEXT,                -- JSON: frames, the engine's own verdict, ...
+    error       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_engine_results_req ON engine_results(request_id);
 CREATE INDEX IF NOT EXISTS idx_requests_day ON requests(day);
 CREATE INDEX IF NOT EXISTS idx_requests_user ON requests(user_id);
 """
@@ -178,8 +196,8 @@ def message_seen(msg_id: str) -> bool:
 def checks_today() -> int:
     with connect() as c:
         return c.execute(
-            "SELECT COUNT(*) FROM requests WHERE day=? AND kind IN ('image','video') "
-            "AND status != 'limited'",
+            "SELECT COUNT(*) FROM requests WHERE day=? AND kind IN ('image','video','audio','text') "
+            "AND status NOT IN ('limited','unavailable')",
             (kuwait_day(),),
         ).fetchone()[0]
 
@@ -188,7 +206,7 @@ def user_checks_total(user_id: str) -> int:
     """Checks that used up a free check (refused or failed attempts don't count)."""
     with connect() as c:
         return c.execute(
-            "SELECT COUNT(*) FROM requests WHERE user_id=? AND kind IN ('image','video') "
+            "SELECT COUNT(*) FROM requests WHERE user_id=? AND kind IN ('image','video','audio','text') "
             "AND status IN ('processing','done')", (user_id,)).fetchone()[0]
 
 
@@ -205,7 +223,7 @@ def interest_summary():
         rows = c.execute("SELECT * FROM interest ORDER BY id DESC").fetchall()
         people = c.execute("SELECT COUNT(DISTINCT user_id) FROM interest").fetchone()[0]
         out_of_free = c.execute(
-            "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video') "
+            "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video','audio','text') "
             "AND status IN ('processing','done') GROUP BY user_id HAVING COUNT(*) >= ?)",
             (settings().free_checks,)).fetchone()[0]
     return {"rows": rows, "people": people, "out_of_free": out_of_free,
@@ -217,8 +235,8 @@ def interest_summary():
 def user_checks_today(user_id: str) -> int:
     with connect() as c:
         return c.execute(
-            "SELECT COUNT(*) FROM requests WHERE day=? AND user_id=? AND kind IN ('image','video') "
-            "AND status != 'limited'",
+            "SELECT COUNT(*) FROM requests WHERE day=? AND user_id=? AND kind IN ('image','video','audio','text') "
+            "AND status NOT IN ('limited','unavailable')",
             (kuwait_day(), user_id),
         ).fetchone()[0]
 
@@ -228,7 +246,7 @@ def add_request(user_id: str, kind: str, status: str, msg_id: str | None = None,
     now = now_utc()
     with connect() as c:
         prior = c.execute(
-            "SELECT COUNT(*) FROM requests WHERE user_id=? AND kind IN ('image','video')",
+            "SELECT COUNT(*) FROM requests WHERE user_id=? AND kind IN ('image','video','audio','text')",
             (user_id,),
         ).fetchone()[0]
         cur = c.execute(
@@ -336,7 +354,7 @@ def per_user_today():
     with connect() as c:
         return c.execute(
             "SELECT substr(user_id,1,8) AS user, COUNT(*) AS checks FROM requests "
-            "WHERE day=? AND kind IN ('image','video') AND status NOT IN ('limited') "
+            "WHERE day=? AND kind IN ('image','video','audio','text') AND status NOT IN ('limited','unavailable') "
             "GROUP BY user_id ORDER BY checks DESC", (kuwait_day(),)).fetchall()
 
 
@@ -359,7 +377,7 @@ def daily_stats(days: int = 30):
                    SUM(r.kind = 'video')      AS videos,
                    SUM(r.status = 'limited')  AS refused_limit
             FROM requests r
-            WHERE r.kind IN ('image','video')
+            WHERE r.kind IN ('image','video','audio','text')
             GROUP BY r.day ORDER BY r.day DESC LIMIT ?
             """,
             (days,),
@@ -372,16 +390,58 @@ def totals():
         return {
             "users": q("SELECT COUNT(*) FROM users"),
             "users_with_checks": q(
-                "SELECT COUNT(DISTINCT user_id) FROM requests WHERE kind IN ('image','video')"),
-            "checks": q("SELECT COUNT(*) FROM requests WHERE kind IN ('image','video')"),
+                "SELECT COUNT(DISTINCT user_id) FROM requests WHERE kind IN ('image','video','audio','text')"),
+            "checks": q("SELECT COUNT(*) FROM requests WHERE kind IN ('image','video','audio','text')"),
             "links": q("SELECT COUNT(*) FROM requests WHERE kind='link'"),
             # came back = sent 2+ checks
             "repeat_users": q(
-                "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video') "
+                "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video','audio','text') "
                 "GROUP BY user_id HAVING COUNT(*) >= 2)"),
             # came back on a different day = the stronger demand signal
             "repeat_users_other_day": q(
-                "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video') "
+                "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video','audio','text') "
                 "GROUP BY user_id HAVING COUNT(DISTINCT day) >= 2)"),
             "admin_followups": q("SELECT COUNT(*) FROM requests WHERE admin_sent_at IS NOT NULL"),
         }
+
+
+# ---------- free checks per day, and per-engine results ----------
+
+def user_free_used_today(user_id: str) -> int:
+    """Today's checks that used one of this visitor's free checks (failed ones don't count)."""
+    with connect() as c:
+        return c.execute(
+            "SELECT COUNT(*) FROM requests WHERE day=? AND user_id=? "
+            "AND kind IN ('image','video','audio','text') AND status IN ('processing','done')",
+            (kuwait_day(), user_id)).fetchone()[0]
+
+
+def add_engine_result(request_id: int, kind: str, res: dict) -> None:
+    now = now_utc()
+    with connect() as c:
+        c.execute(
+            "INSERT INTO engine_results(request_id, created_at, day, engine, number, kind, status, "
+            "ai_score, deepfake_score, label, extra, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (request_id, now.isoformat(), kuwait_day(now), res["engine"], res["number"], kind,
+             res["status"], res.get("ai"), res.get("deepfake"), res.get("label"),
+             json.dumps(res.get("extra")) if res.get("extra") else None, res.get("error")))
+
+
+def engine_checks_today(engine: str) -> int:
+    """API calls an engine was asked to make today (used for its daily cap)."""
+    with connect() as c:
+        return c.execute("SELECT COUNT(*) FROM engine_results WHERE engine=? AND day=? "
+                         "AND status != 'busy'", (engine, kuwait_day())).fetchone()[0]
+
+
+def engine_results_for(request_ids: list[int]) -> dict[int, list]:
+    """{request_id: [engine result rows, Engine 1 first]}"""
+    if not request_ids:
+        return {}
+    marks = ",".join("?" * len(request_ids))
+    out: dict[int, list] = {}
+    with connect() as c:
+        for row in c.execute(f"SELECT * FROM engine_results WHERE request_id IN ({marks}) "
+                             "ORDER BY number, id", list(request_ids)):
+            out.setdefault(row["request_id"], []).append(row)
+    return out

@@ -28,6 +28,15 @@ def _int(name: str, default: int) -> int:
     return int(_str(name, str(default)))
 
 
+def _bool(name: str, default: bool) -> bool:
+    return _str(name, "1" if default else "0").lower() in ("1", "true", "yes", "on")
+
+
+def _kinds(name: str, default: str) -> frozenset:
+    return frozenset(k.strip() for k in _str(name, default).split(",")
+                     if k.strip() in ("image", "video", "audio", "text"))
+
+
 @dataclass(frozen=True)
 class Settings:
     # Public address of this server, e.g. https://real-or-ai.onrender.com
@@ -46,6 +55,15 @@ class Settings:
     detector: str
     sightengine_api_user: str
     sightengine_api_secret: str
+    sightengine_public: bool    # run for visitors (True) or only for the logged-in owner
+
+    # Engine 2: AI or Not (https://aiornot.com). Its Free and Pro plans are for
+    # your OWN use only, so it runs only for the logged-in owner until
+    # AIORNOT_PUBLIC=1, which needs the Business plan (it allows showing results to users).
+    aiornot_api_key: str
+    aiornot_public: bool
+    aiornot_kinds: frozenset    # what to send it: image, video, audio, text (Free plan: image, text)
+    aiornot_daily_limit: int    # max calls per day (protects the credits)
 
     admin_password: str     # password for the /admin page (user name: admin)
     user_id_secret: str     # secret used to turn phone numbers into anonymous IDs
@@ -54,7 +72,7 @@ class Settings:
 
     daily_check_limit: int  # budget guard: max checks per day (Kuwait time)
     per_user_daily_limit: int   # max checks per visitor per day
-    free_checks: int            # free checks each new visitor gets (in total)
+    free_checks: int            # free checks each visitor gets PER DAY
     pack_price: str             # shown on the "Get more checks" page, e.g. "2"
     pack_checks: int
     sub_price: str
@@ -70,6 +88,11 @@ class Settings:
     deepfake_real_threshold: float  # deepfake score at or below this counts as "no sign"
 
     ffmpeg_path: str        # the ffmpeg program (used to grab frames from videos)
+
+    text_min_chars: int     # shortest text we check (AI-text detectors need ~250+ characters)
+    text_max_chars: int
+    audio_seconds: int      # we check up to this many seconds of a voice recording
+    video_api_seconds: int  # video sent whole to an engine is cut to this length (cost)
 
     @property
     def db_path(self) -> Path:
@@ -93,6 +116,11 @@ def settings() -> Settings:
         detector=_str("DETECTOR", "sightengine").lower(),
         sightengine_api_user=_str("SIGHTENGINE_API_USER"),
         sightengine_api_secret=_str("SIGHTENGINE_API_SECRET"),
+        sightengine_public=_bool("SIGHTENGINE_PUBLIC", True),
+        aiornot_api_key=_str("AIORNOT_API_KEY"),
+        aiornot_public=_bool("AIORNOT_PUBLIC", False),
+        aiornot_kinds=_kinds("AIORNOT_KINDS", "image,text"),
+        aiornot_daily_limit=_int("AIORNOT_DAILY_LIMIT", 20),
         admin_password=_str("ADMIN_PASSWORD"),
         user_id_secret=_str("USER_ID_SECRET"),
         support_contact=_str("SUPPORT_CONTACT", ""),
@@ -113,4 +141,8 @@ def settings() -> Settings:
         real_threshold=_float("REAL_THRESHOLD", 0.15),
         deepfake_real_threshold=_float("DEEPFAKE_REAL_THRESHOLD", 0.4),
         ffmpeg_path=_str("FFMPEG_PATH", "ffmpeg"),
+        text_min_chars=_int("TEXT_MIN_CHARS", 250),
+        text_max_chars=_int("TEXT_MAX_CHARS", 15000),
+        audio_seconds=_int("AUDIO_SECONDS", 60),
+        video_api_seconds=_int("VIDEO_API_SECONDS", 30),
     )

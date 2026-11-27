@@ -29,6 +29,11 @@ HEADLINES = {
     ("real", "video"): {"ar": "🟢 على الأرجح فيديو حقيقي", "en": "🟢 Likely a real video"},
     ("unclear", "image"): {"ar": "🟡 غير واضح", "en": "🟡 Unclear"},
     ("unclear", "video"): {"ar": "🟡 غير واضح", "en": "🟡 Unclear"},
+    ("ai", "audio"): {"ar": "🔴 على الأرجح صوت مُولّد أو مستنسخ بالذكاء الاصطناعي",
+                      "en": "🔴 Likely an AI-generated or cloned voice"},
+    ("real", "audio"): {"ar": "🟢 على الأرجح صوت بشري حقيقي", "en": "🟢 Likely a real human voice"},
+    ("ai", "text"): {"ar": "🔴 على الأرجح نص مكتوب بالذكاء الاصطناعي", "en": "🔴 Likely written by AI"},
+    ("real", "text"): {"ar": "🟢 على الأرجح كتبه إنسان", "en": "🟢 Likely written by a person"},
 }
 
 CONFIDENCE = {
@@ -66,6 +71,30 @@ REASONS = {
         "ar": "العلامات ضعيفة أو متضاربة، لذلك لا يمكننا الجزم.",
         "en": "The signals are weak or mixed, so we can't say either way.",
     },
+    "real_plain": {
+        "ar": "لم يجد الفحص علامات على التوليد بالذكاء الاصطناعي.",
+        "en": "Our check found no signs of AI generation.",
+    },
+    "engines_ai_all": {
+        "ar": "كل محركات الكشف التي فحصته وجدت علامات قوية على الذكاء الاصطناعي.",
+        "en": "Every detection engine that checked it found strong signs of AI.",
+    },
+    "engines_ai": {
+        "ar": "معظم محركات الكشف وجدت علامات قوية على الذكاء الاصطناعي، ولم يقل أي منها إنه حقيقي.",
+        "en": "Most detection engines found strong signs of AI, and none said it looks real.",
+    },
+    "engines_real_all": {
+        "ar": "لم يجد أي من محركات الكشف علامات على الذكاء الاصطناعي.",
+        "en": "None of the detection engines found signs of AI.",
+    },
+    "engines_real": {
+        "ar": "معظم محركات الكشف لم تجد علامات على الذكاء الاصطناعي، ولم يجد أي منها علامات قوية.",
+        "en": "Most detection engines found no signs of AI, and none found strong signs.",
+    },
+    "disagree": {
+        "ar": "محركات الكشف مختلفة: بعضها وجد علامات قوية على الذكاء الاصطناعي وبعضها لم يجد شيئاً، لذلك لا يمكننا الجزم.",
+        "en": "The detection engines disagree: some found strong signs of AI and others found none, so we can't say either way.",
+    },
     "busy": {
         "ar": "استُهلكت سعة الفحص المجانية لليوم، لذلك لم نتمكن من تحليل الملف. حاول مرة أخرى غداً 🙏",
         "en": "Today's free checking capacity is used up, so we couldn't analyse this file. Please try again tomorrow 🙏",
@@ -93,6 +122,8 @@ MESSAGES = {
     },
     "what_image": {"ar": "الصورة", "en": "photo"},
     "what_video": {"ar": "الفيديو", "en": "video"},
+    "what_audio": {"ar": "التسجيل الصوتي", "en": "recording"},
+    "what_text": {"ar": "النص", "en": "text"},
     "link": {
         "ar": "🔗 لا يمكننا فتح الروابط. احفظ الفيديو أو الصورة على جوالك (في تيك توك: مشاركة ← حفظ الفيديو) ثم أرسل الملف هنا.",
         "en": "🔗 We can't open links. Please save the video or photo to your phone (in TikTok: Share → Save video) and send the file here.",
@@ -155,8 +186,8 @@ UI = {
         "en": "Beta: we're still testing this site and results can be wrong. Don't rely on them alone.",
     },
     "tagline": {
-        "ar": "ارفع صورة أو فيديو (مثلاً محفوظ من تيك توك أو إنستغرام) وسنخبرك إن كان على الأرجح مُولّداً أو مُعدّلاً بالذكاء الاصطناعي.",
-        "en": "Upload a photo or video (e.g. saved from TikTok or Instagram) and we'll tell you if it's likely AI-generated or AI-altered.",
+        "ar": "ارفع صورة أو فيديو (مثلاً محفوظ من تيك توك أو إنستغرام) وستفحصه عدة محركات كشف وتخبرك إن كان على الأرجح من صنع الذكاء الاصطناعي، مع رأي كل محرك.",
+        "en": "Upload a photo or video (e.g. saved from TikTok or Instagram) and several detection engines will tell you if it's likely made by AI, and you see what each one says.",
     },
     "choose": {"ar": "اختر صورة أو فيديو", "en": "Choose a photo or video"},
     "limits": {"ar": "الحد الأقصى {mb} ميغابايت.", "en": "Max {mb} MB."},
@@ -216,8 +247,11 @@ UI = {
         "ar": "أو اسحبه وأفلته هنا · JPG, PNG, WebP, MP4, MOV · حتى {mb} ميغابايت",
         "en": "or drag & drop it here · JPG, PNG, WebP, MP4, MOV · up to {mb} MB",
     },
-    "free_left": {"ar": "متبقٍ لك {left} من {total} فحوصات مجانية", "en": "{left} of {total} free checks left"},
-    "free_used": {"ar": "استخدمت فحوصاتك المجانية ({total}).", "en": "You've used your {total} free checks."},
+    "free_left": {"ar": "متبقٍ لك اليوم {left} من {total} فحوصات مجانية", "en": "{left} of {total} free checks left today"},
+    "free_used": {
+        "ar": "استخدمت فحوصاتك المجانية لليوم ({total}). تتجدد غداً.",
+        "en": "You've used your {total} free checks for today. They renew tomorrow.",
+    },
     "admin_unlimited": {"ar": "وضع المالك: بدون حد", "en": "Owner mode: no limit"},
     "get_more": {"ar": "احصل على فحوصات إضافية", "en": "Get more checks"},
     "pricing_sub": {
@@ -252,14 +286,14 @@ UI = {
     "uploading": {"ar": "جاري الرفع…", "en": "Uploading…"},
     "trust_1": {"ar": "تُحذف الملفات خلال 24 ساعة", "en": "Files deleted within 24 hours"},
     "trust_2": {"ar": "النتيجة خلال أقل من دقيقة", "en": "Results in under a minute"},
-    "trust_3": {"ar": "كشف الذكاء الاصطناعي + بيانات الاعتماد", "en": "AI detection + Content Credentials"},
+    "trust_3": {"ar": "عدة محركات كشف + بيانات الاعتماد", "en": "Several detection engines + Content Credentials"},
     "how_title": {"ar": "كيف يعمل", "en": "How it works"},
     "how_1_t": {"ar": "ارفع", "en": "Upload"},
     "how_1": {"ar": "أرسل صورة أو فيديو محفوظاً على جوالك.", "en": "Send a photo or a video saved on your phone."},
     "how_2_t": {"ar": "نحلّل", "en": "We analyse"},
     "how_2": {
-        "ar": "نقرأ بيانات الاعتماد (Content Credentials) ونفحص الصورة أو لقطات من الفيديو بأدوات كشف التوليد بالذكاء الاصطناعي وتبديل الوجوه.",
-        "en": "We read Content Credentials and run AI-generation and face-swap detection on the photo or key video frames.",
+        "ar": "نقرأ بيانات الاعتماد (Content Credentials) ونسأل عدة محركات لكشف الذكاء الاصطناعي، وتظهر لك إجابة كل محرك مع النتيجة المجمّعة.",
+        "en": "We read Content Credentials and ask several AI-detection engines. You see each engine's answer and the combined verdict.",
     },
     "how_3_t": {"ar": "تحصل على النتيجة", "en": "You get a verdict"},
     "how_3": {
@@ -274,8 +308,8 @@ UI = {
     },
     "faq_q2": {"ar": "ماذا يحدث لملفي؟", "en": "What happens to my file?"},
     "faq_a2": {
-        "ar": "يُفحص عبر شريك الكشف، ونحتفظ به حتى 24 ساعة ليتمكن فريقنا من مراجعته، ثم يُحذف. ويمكنك حذفه فوراً من صفحة النتيجة.",
-        "en": "It's checked by our detection partner and kept up to 24 hours so our team can review it, then deleted. You can delete it straight away from the result page.",
+        "ar": "يُفحص عبر خدمات الكشف التي نستخدمها، ونحتفظ به حتى 24 ساعة ليتمكن فريقنا من مراجعته، ثم يُحذف. ويمكنك حذفه فوراً من صفحة النتيجة.",
+        "en": "It's checked by the detection services we use and kept up to 24 hours so our team can review it, then deleted. You can delete it straight away from the result page.",
     },
     "faq_q3": {"ar": "لماذا ظهرت النتيجة «غير واضح»؟", "en": "Why did I get \"Unclear\"?"},
     "faq_a3": {
@@ -286,7 +320,7 @@ UI = {
     "steps_title": {"ar": "نحلّل {what}…", "en": "Analysing your {what}…"},
     "step_upload": {"ar": "تم استلام الملف", "en": "File received"},
     "step_credentials": {"ar": "قراءة بيانات الاعتماد", "en": "Reading Content Credentials"},
-    "step_detect": {"ar": "فحص الذكاء الاصطناعي والتزييف العميق", "en": "Running AI & deepfake detection"},
+    "step_detect": {"ar": "تشغيل محركات الكشف", "en": "Running the detection engines"},
     "step_frame": {"ar": "اللقطة {i} من {n}", "en": "Frame {i} of {n}"},
     "step_verdict": {"ar": "تجهيز النتيجة", "en": "Preparing your result"},
     "meter_label": {"ar": "قوة مؤشرات الذكاء الاصطناعي", "en": "AI signal strength"},
@@ -322,6 +356,10 @@ UI = {
         "ar": "⚠️ لا توجد أداة دقيقة 100%. نصيحة: ابحث عن المصدر الأصلي (استخدم زر البحث بالأسفل، أو ابحث عن أول حساب نشره).",
         "en": "⚠️ No tool is 100% accurate. Tip: look for the original source (use the search buttons below, or find the first account that posted it).",
     },
+    "disclaimer_plain": {
+        "ar": "⚠️ لا توجد أداة دقيقة 100%. اعتبر النتيجة مؤشراً لا دليلاً.",
+        "en": "⚠️ No tool is 100% accurate. Treat the result as a hint, not proof.",
+    },
     "search_title": {"ar": "🔎 ابحث عن المصدر الأصلي", "en": "🔎 Search for the original"},
     "search_help": {
         "ar": "يفتح بحثاً عكسياً عن {what} لترى أين نُشرت من قبل. يُرسل الصورة إلى المحرك الذي تختاره.",
@@ -342,8 +380,8 @@ UI = {
     "need_file": {"ar": "الرجاء اختيار ملف.", "en": "Please choose a file."},
     "need_consent": {"ar": "الرجاء الموافقة على الملاحظة أولاً.", "en": "Please tick the box first."},
     "unsupported": {
-        "ar": "نستطيع فحص الصور (JPG, PNG, WebP) والفيديوهات فقط.",
-        "en": "We can only check photos (JPG, PNG, WebP) and videos.",
+        "ar": "نستطيع فحص الصور والفيديوهات والتسجيلات الصوتية فقط (وللنصوص استخدم تبويب «نص»).",
+        "en": "We can only check photos, videos and voice recordings (for text, use the Text tab).",
     },
     "too_big": MESSAGES["too_big"],
     "limit": MESSAGES["limit"],
@@ -352,6 +390,58 @@ UI = {
         "en": "You've reached your daily limit of checks. Please try again tomorrow 🙏",
     },
     "not_found": {"ar": "لم نجد هذا الفحص.", "en": "Check not found."},
+    # ---- tabs: photo/video, voice, text ----
+    "tab_media": {"ar": "صورة / فيديو", "en": "Photo / Video"},
+    "tab_voice": {"ar": "صوت", "en": "Voice"},
+    "tab_text": {"ar": "نص", "en": "Text"},
+    "soon": {"ar": "قريباً", "en": "Soon"},
+    "drop_title_voice": {"ar": "اضغط لاختيار رسالة صوتية أو ملف صوتي", "en": "Tap to choose a voice note or audio file"},
+    "drop_sub_voice": {
+        "ar": "رسائل واتساب الصوتية، MP3، M4A، WAV · نفحص أول {sec} ثانية",
+        "en": "WhatsApp voice notes, MP3, M4A, WAV · we check the first {sec} seconds",
+    },
+    "text_placeholder": {
+        "ar": "الصق النص هنا (على الأقل {n} حرفاً)",
+        "en": "Paste the text here (at least {n} characters)",
+    },
+    "text_warning": {
+        "ar": "🧪 تجريبي: كشف النصوص المكتوبة بالذكاء الاصطناعي هو الأقل دقة، ويخطئ كثيراً مع النصوص القصيرة والعربية ومن يكتب بلغة ثانية. لا تستخدم النتيجة وحدها لاتهام أحد.",
+        "en": "🧪 Experimental: AI-text detection is the least accurate kind. It's often wrong with short texts, Arabic, and people writing in a second language. Never use the result alone to accuse anyone.",
+    },
+    "text_too_short": {
+        "ar": "النص قصير جداً. الصق {n} حرفاً على الأقل (تقريباً {w} كلمة).",
+        "en": "That text is too short. Please paste at least {n} characters (about {w} words).",
+    },
+    "text_too_long": {"ar": "النص طويل جداً. الحد {n} حرف.", "en": "That text is too long. The maximum is {n} characters."},
+    "kind_unavailable": {
+        "ar": "هذا النوع من الفحص غير متاح بعد، قريباً إن شاء الله. فحص الصور والفيديو يعمل الآن.",
+        "en": "This kind of check isn't available yet, it's coming soon. Photo and video checks work now.",
+    },
+    "audio": {"ar": "صوت", "en": "Voice"},
+    "text": {"ar": "نص", "en": "Text"},
+    # ---- the engine panel on the result page ----
+    "engines_title": {"ar": "🔬 رأي كل محرك كشف", "en": "🔬 What each engine says"},
+    "engine_n": {"ar": "المحرك {n}", "en": "Engine {n}"},
+    "eng_ai": {"ar": "ذكاء اصطناعي", "en": "AI"},
+    "eng_real": {"ar": "حقيقي", "en": "Real"},
+    "eng_unclear": {"ar": "غير متأكد", "en": "Not sure"},
+    "eng_error": {"ar": "تعذّر عليه الفحص هذه المرة", "en": "Couldn't check it this time"},
+    "eng_busy": {"ar": "وصل لحده اليومي", "en": "Reached its daily limit"},
+    "engine_pct": {"ar": "مؤشر الذكاء الاصطناعي: {pct}%", "en": "AI signal: {pct}%"},
+    "engines_summary": {
+        "ar": "المحركات: {n} · ذكاء اصطناعي: {ai} · حقيقي: {real} · غير متأكد: {unsure}",
+        "en": "Engines: {n} · AI: {ai} · Real: {real} · Not sure: {unsure}",
+    },
+    "engines_note": {
+        "ar": "كل محرك خدمة كشف مستقلة، ولا نعرض أسماءها خلال الفترة التجريبية. النسبة قوة المؤشر عند المحرك، وليست احتمالاً مؤكداً.",
+        "en": "Each engine is a separate AI-detection service; we don't show their names during the beta. The percentage is the engine's signal strength, not a guaranteed probability.",
+    },
+    "step_engine": {"ar": "المحرك {i} من {n}", "en": "Engine {i} of {n}"},
+    "step_read_text": {"ar": "قراءة النص", "en": "Reading the text"},
+    "ev_ai_voice": {
+        "ar": "قد يحتوي صوت الفيديو على صوت مُولّد بالذكاء الاصطناعي (مؤشر {pct}%).",
+        "en": "The video's sound may contain an AI-generated voice (signal {pct}%).",
+    },
     "image": {"ar": "صورة", "en": "Photo"},
     "video": {"ar": "فيديو", "en": "Video"},
 }

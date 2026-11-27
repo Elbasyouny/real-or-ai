@@ -39,3 +39,61 @@ def decide(c2pa_info: dict, scores: dict | None,
     if ai <= s.real_threshold and df <= s.deepfake_real_threshold:
         return "real", "real", "high" if (ai <= 0.05 and df <= 0.25) else "medium"
     return "unclear", "unclear", None
+
+
+# ---------- several engines ----------
+
+def engine_label(ai: float, deepfake: float | None) -> str:
+    """One engine's own answer by the same thresholds: 'ai', 'real' or 'unclear'."""
+    s = settings()
+    df = deepfake or 0.0
+    if df >= s.ai_threshold or ai >= s.ai_threshold:
+        return "ai"
+    if ai <= s.real_threshold and df <= s.deepfake_real_threshold:
+        return "real"
+    return "unclear"
+
+
+def decide_multi(c2pa_info: dict, results: list[dict], meta: dict | None = None,
+                 kind: str = "image") -> tuple[str, str, str | None]:
+    """
+    Combine what every engine said. `results` items have "ai" (None if the engine
+    failed), "deepfake" and "status" ('ok' / 'error' / 'busy').
+
+      - Content Credentials or metadata naming an AI tool still win.
+      - One engine answered: the single-engine rules above.
+      - Several answered:
+          some say AI and some say real          -> unclear ("engines disagree")
+          all say AI / all say real              -> that, confidence high
+          at least half say AI (rest unsure)     -> ai, medium (same for real)
+          otherwise                              -> unclear
+      - Text detection is the least reliable kind, so it is never "high".
+    """
+    ok = [r for r in results if r.get("ai") is not None]
+    if not ok or len(ok) == 1:
+        scores = {"ai": ok[0]["ai"], "deepfake": ok[0].get("deepfake") or 0.0} if ok else None
+        verdict, reason, conf = decide(c2pa_info, scores, meta)
+        if reason == "failed" and results and all(r.get("status") == "busy" for r in results):
+            reason = "busy"
+    else:
+        verdict, reason, conf = decide(c2pa_info, None, meta)  # provenance first
+        if reason == "failed":
+            labels = [engine_label(r["ai"], r.get("deepfake")) for r in ok]
+            n, n_ai, n_real = len(labels), labels.count("ai"), labels.count("real")
+            if n_ai and n_real:
+                verdict, reason, conf = "unclear", "disagree", None
+            elif n_ai == n:
+                verdict, reason, conf = "ai", "engines_ai_all", "high"
+            elif n_real == n:
+                verdict, reason, conf = "real", "engines_real_all", "high"
+            elif n_ai * 2 >= n:
+                verdict, reason, conf = "ai", "engines_ai", "medium"
+            elif n_real * 2 >= n:
+                verdict, reason, conf = "real", "engines_real", "medium"
+            else:
+                verdict, reason, conf = "unclear", "unclear", None
+    if kind in ("audio", "text") and reason == "real":
+        reason = "real_plain"  # "no face-swapping" makes no sense for a voice or a text
+    if kind == "text" and conf == "high":
+        conf = "medium"
+    return verdict, reason, conf

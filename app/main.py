@@ -33,8 +33,9 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from . import db, meta_check, texts, worker
+from . import db, engines, meta_check, texts, worker
 from .config import settings
+from .engines import budget, cost_of
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("app")
@@ -45,6 +46,11 @@ templates = Jinja2Templates(directory=BASE / "templates")
 IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
                "image/gif": ".gif", "image/avif": ".avif"}
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".3gp", ".mkv", ".avi"}
+AUDIO_TYPES = {"audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a",
+               "audio/m4a": ".m4a", "audio/aac": ".aac", "audio/ogg": ".ogg", "audio/opus": ".opus",
+               "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/wave": ".wav", "audio/webm": ".weba",
+               "audio/flac": ".flac", "audio/amr": ".amr", "audio/3gpp": ".3gp"}
+AUDIO_EXT = {".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".weba", ".flac", ".amr"}
 
 
 # ---------- start-up: create tables, start the hourly clean-up ----------
@@ -111,11 +117,13 @@ def render(request: Request, name: str, lang: str, uid: str | None = None,
 
 
 def media_kind(upload: UploadFile) -> tuple[str | None, str]:
-    """Return ('image'|'video'|None, file extension)."""
-    ctype = (upload.content_type or "").lower()
+    """Return ('image'|'video'|'audio'|None, file extension)."""
+    ctype = (upload.content_type or "").lower().split(";")[0].strip()
     ext = Path(upload.filename or "").suffix.lower()
     if ctype in IMAGE_TYPES:
         return "image", IMAGE_TYPES[ctype]
+    if ctype.startswith("audio/") or (ext in AUDIO_EXT and not ctype.startswith("video/")):
+        return "audio", ext if ext in AUDIO_EXT else AUDIO_TYPES.get(ctype, ".m4a")
     if ctype.startswith("video/") or ext in VIDEO_EXT:
         return "video", ext if ext in VIDEO_EXT else ".mp4"
     if ext in (".jpg", ".jpeg", ".png", ".webp"):
@@ -134,31 +142,9 @@ def has_accepted(request: Request) -> bool:
     return request.cookies.get("accepted") == LEGAL_UPDATED
 
 
-def cost_of(kind: str) -> int:
-    """Detector operations one check uses: 10 per image (2 models x 5)."""
-    return 10 * (settings().video_frames if kind == "video" else 1)
-
-
-def budget(kind: str | None = None) -> dict:
-    """How much of the detector plan is used/left today and this month."""
-    s = settings()
-    today = db.kuwait_day()
-    used_day, used_month = db.ops_used(today), db.ops_used(today[:7])
-    left = max(0, min(s.plan_ops_per_day - used_day, s.plan_ops_per_month - used_month))
-    return {"used_day": used_day, "used_month": used_month, "left": left,
-            "photos_left": left // cost_of("image"), "videos_left": left // cost_of("video"),
-            "per_day": s.plan_ops_per_day, "per_month": s.plan_ops_per_month}
-
-
-def budget_allows(kind: str) -> bool:
-    if settings().detector == "fake":
-        return True
-    return budget()["left"] >= cost_of(kind)
-
-
 def free_left(uid: str) -> int:
-    """Free checks this visitor has left (they get FREE_CHECKS in total)."""
-    return max(0, settings().free_checks - db.user_checks_total(uid))
+    """Free checks this visitor has left today (FREE_CHECKS per day, renewed at midnight Kuwait time)."""
+    return max(0, settings().free_checks - db.user_free_used_today(uid))
 
 
 def is_admin(request: Request) -> bool:
@@ -170,7 +156,10 @@ def is_admin(request: Request) -> bool:
 
 def quota_ctx(request: Request, uid: str) -> dict:
     admin_user = is_admin(request)
-    return {"left": free_left(uid), "free_total": settings().free_checks, "is_admin": admin_user}
+    s = settings()
+    return {"left": free_left(uid), "free_total": s.free_checks, "is_admin": admin_user,
+            "avail": engines.available_kinds(admin_user), "text_min": s.text_min_chars,
+            "text_max": s.text_max_chars, "audio_sec": s.audio_seconds}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -202,52 +191,71 @@ def accept(request: Request, lang: str = Form("en"), agree: str = Form("")):
 
 @app.post("/check")
 async def check(request: Request, background: BackgroundTasks,
-                file: UploadFile | None = File(None), lang: str = Form("en")):
+                file: UploadFile | None = File(None), text: str = Form(""),
+                lang: str = Form("en")):
     lang = lang if lang in ("ar", "en") else "en"
     uid, new = get_uid(request)
     s = settings()
     if not has_accepted(request):  # enforced on the server, not just in the page
         return RedirectResponse(f"/?lang={lang}", status_code=303)
 
-    def error(key: str, **kw):
+    def error(key: str, tab: str = "media", text_value: str = "", **kw):
         return render(request, "index.html", lang, uid, new, status_code=400,
                       error=texts.ui(key, lang, **kw), recent=db.user_recent(uid),
-                      **quota_ctx(request, uid))
+                      tab=tab, text_value=text_value, **quota_ctx(request, uid))
 
-    if not file or not file.filename:
+    text = text.strip()
+    if (not file or not file.filename) and not text:
         return error("need_file")
-    kind, ext = media_kind(file)
+    if file and file.filename:
+        kind, ext = media_kind(file)
+    else:
+        kind, ext = "text", ".txt"
     db.touch_user(uid, lang)
     if kind is None:
         db.add_request(uid, "unsupported", "unsupported")
         return error("unsupported")
-    if not is_admin(request) and free_left(uid) <= 0:
+    if kind == "text":
+        if len(text) < s.text_min_chars:
+            return error("text_too_short", tab="text", text_value=text, n=s.text_min_chars,
+                         w=s.text_min_chars // 5)
+        if len(text) > s.text_max_chars:
+            return error("text_too_long", tab="text", text_value=text[:s.text_max_chars], n=s.text_max_chars)
+    admin_user = is_admin(request)
+    if not engines.for_check(kind, admin_user):  # e.g. voice before a voice engine is connected
+        db.add_request(uid, kind, "unavailable")
+        return error("kind_unavailable", tab={"audio": "audio", "text": "text"}.get(kind, "media"))
+    if not admin_user and free_left(uid) <= 0:
         db.add_request(uid, kind, "limited")
         return RedirectResponse(f"/pricing?lang={lang}", status_code=303)
     # Animated GIF/WebP are checked on several frames, so budget them like a video
     cost_kind = "video" if ext in (".gif", ".webp") else kind
-    if db.checks_today() >= s.daily_check_limit or not budget_allows(cost_kind):
+    if db.checks_today() >= s.daily_check_limit or not any(
+            e.allows(cost_kind) for e in engines.for_check(kind, admin_user)):
         db.add_request(uid, kind, "limited")
         return error("limit")
 
-    # Save the upload to disk, stopping if it is too big
+    # Save the upload (or the pasted text) to disk, stopping if it is too big
     token = secrets.token_urlsafe(16)
     path = s.media_dir / f"{token}{ext}"
-    max_bytes = s.max_media_mb * 1024 * 1024
-    size = 0
-    with path.open("wb") as out:
-        while chunk := await file.read(1024 * 1024):
-            size += len(chunk)
-            if size > max_bytes:
-                break
-            out.write(chunk)
-    if size > max_bytes:
-        path.unlink(missing_ok=True)
-        db.add_request(uid, kind, "too_big")
-        return error("too_big", mb=s.max_media_mb)
+    if kind == "text":
+        path.write_text(text, encoding="utf-8")
+    else:
+        max_bytes = s.max_media_mb * 1024 * 1024
+        size = 0
+        with path.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > max_bytes:
+                    break
+                out.write(chunk)
+        if size > max_bytes:
+            path.unlink(missing_ok=True)
+            db.add_request(uid, kind, "too_big")
+            return error("too_big", mb=s.max_media_mb)
 
     request_id = db.add_request(uid, kind, "processing", token=token)
-    background.add_task(worker.process, request_id, path, kind)
+    background.add_task(worker.process, request_id, path, kind, None, admin_user)
     resp = RedirectResponse(f"/r/{token}", status_code=303)
     if new:
         resp.set_cookie("uid", uid, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
@@ -263,9 +271,15 @@ def result(request: Request, token: str):
                       error=texts.ui("not_found", lang), recent=[])
     review = db.get_review(row["id"])
     has_media = bool(review and review["media_path"] and Path(review["media_path"]).exists())
+    visual = row["kind"] in ("image", "video")
+    has_media = has_media and visual  # the thumbnail and search buttons are for photos/videos
+    file_exists = bool(review and review["media_path"] and Path(review["media_path"]).exists())
     ctx = {"row": row, "processing": row["status"] == "processing",
-           "what": texts.MESSAGES[f"what_{row['kind']}"][lang] if row["kind"] in ("image", "video") else "",
+           "what": texts.MESSAGES[f"what_{row['kind']}"][lang] if f"what_{row['kind']}" in texts.MESSAGES else "",
            "result_url": f"{public_base(request)}/r/{token}"}
+    if row["kind"] == "text" and file_exists:
+        excerpt = Path(review["media_path"]).read_text(encoding="utf-8", errors="replace")
+        ctx["excerpt"] = excerpt[:400] + ("…" if len(excerpt) > 400 else "")
     if row["verdict"]:
         # The meter shows the strongest AI signal we found (Content Credentials saying
         # "AI" count as 100). It is a detector score, not a probability.
@@ -274,23 +288,35 @@ def result(request: Request, token: str):
             ctx["meter"] = 100
         elif row["ai_score"] is not None:
             ctx["meter"] = round(max(row["ai_score"], row["deepfake_score"] or 0) * 100)
-        ctx["details"] = [
-            (texts.ui("d_ai", lang), f"{row['ai_score']:.2f}" if row["ai_score"] is not None else "–"),
-            (texts.ui("d_df", lang), f"{row['deepfake_score']:.2f}" if row["deepfake_score"] is not None else "–"),
-            (texts.ui("d_frames", lang), str(len(json.loads(row["frame_scores"]))) if row["frame_scores"] else "1"),
-            (texts.ui("d_c2pa", lang),
-             texts.ui("c2pa_yes", lang, by=texts.MESSAGES["by"][lang].format(name=row["c2pa_by"]) if row["c2pa_by"] else "")
-             if row["c2pa_found"] else texts.ui("c2pa_none", lang)),
-            (texts.ui("d_meta_ai", lang), meta.get("ai_marker") or texts.ui("none_found", lang)),
-            (texts.ui("d_camera", lang), meta.get("camera") or texts.ui("none_found", lang)),
-            (texts.ui("d_software", lang), meta.get("software") or texts.ui("none_found", lang)),
-        ]
+        none = texts.ui("none_found", lang)
+        details = [(texts.ui("d_ai", lang), f"{row['ai_score']:.2f}" if row["ai_score"] is not None else "–")]
+        if visual:
+            details += [
+                (texts.ui("d_df", lang), f"{row['deepfake_score']:.2f}" if row["deepfake_score"] is not None else "–"),
+                (texts.ui("d_frames", lang), str(len(json.loads(row["frame_scores"]))) if row["frame_scores"] else "1"),
+            ]
+        if row["kind"] != "text":
+            details += [
+                (texts.ui("d_c2pa", lang),
+                 texts.ui("c2pa_yes", lang, by=texts.MESSAGES["by"][lang].format(name=row["c2pa_by"]) if row["c2pa_by"] else "")
+                 if row["c2pa_found"] else texts.ui("c2pa_none", lang)),
+                (texts.ui("d_meta_ai", lang), meta.get("ai_marker") or none),
+                (texts.ui("d_software", lang), meta.get("software") or none),
+            ]
+            if visual:
+                details.insert(-1, (texts.ui("d_camera", lang), meta.get("camera") or none))
+        ctx["details"] = details
+        ctx.update(engine_panel(row, lang))
         # Supporting evidence from the file's hidden details (never decides on its own)
         evidence = []
         if meta.get("camera"):
             evidence.append(texts.ui("ev_camera", lang, camera=meta["camera"]))
         if meta.get("software"):
             evidence.append(texts.ui("ev_software", lang, software=meta["software"]))
+        for e in ctx.get("engines", []):
+            if e.get("ai_voice") is not None and e["ai_voice"] >= settings().ai_threshold:
+                evidence.append(texts.ui("ev_ai_voice", lang, pct=round(e["ai_voice"] * 100)))
+                break
         if evidence and row["reason"] != "ai_metadata":
             ctx["evidence"] = evidence
         ctx["verdict_text"] = texts.headline(row["verdict"], row["kind"], lang)
@@ -299,8 +325,10 @@ def result(request: Request, token: str):
         ctx["reason_text"] = texts.reason_text(row["reason"], lang, row["c2pa_by"], meta.get("ai_marker"))
         if row["c2pa_found"] and row["reason"] != "ai_c2pa":
             ctx["c2pa_text"] = texts.c2pa_text(lang, row["c2pa_by"])
-        # Reverse image search links (only while the file still exists)
-        if has_media:
+        # Reverse image search links (photos and videos, only while the file still exists)
+        if not visual:
+            ctx["can_delete"] = file_exists
+        elif has_media:
             image_url = quote(f"{public_base(request)}/r/{token}/search.jpg", safe="")
             ctx["search_links"] = [
                 ("Google Lens", f"https://lens.google.com/uploadbyurl?url={image_url}"),
@@ -316,6 +344,27 @@ def result(request: Request, token: str):
         ctx["admin_verdict_text"] = texts.VERDICTS.get(row["admin_verdict"] or "", {}).get(lang, "")
     ctx["has_media"] = has_media
     return render(request, "result.html", lang, **ctx)
+
+
+def engine_panel(row, lang: str) -> dict:
+    """What each engine said, for the result page ("Engine 1: 92% AI signal")."""
+    items = []
+    for e in db.engine_results_for([row["id"]]).get(row["id"], []):
+        item = {"number": e["number"], "status": e["status"], "label": e["label"]}
+        if e["status"] == "ok" and e["ai_score"] is not None:
+            item["pct"] = round(max(e["ai_score"], e["deepfake_score"] or 0) * 100)
+            item["label_text"] = texts.ui(f"eng_{e['label']}", lang)
+            extra = json.loads(e["extra"]) if e["extra"] else {}
+            item["ai_voice"] = extra.get("ai_voice")
+        else:
+            item["status_text"] = texts.ui("eng_busy" if e["status"] == "busy" else "eng_error", lang)
+        items.append(item)
+    if not items:
+        return {}
+    labels = [i["label"] for i in items if "pct" in i]
+    summary = texts.ui("engines_summary", lang, n=len(labels), ai=labels.count("ai"),
+                       real=labels.count("real"), unsure=labels.count("unclear"))
+    return {"engines": items, "engines_summary": summary}
 
 
 @app.get("/api/status/{token}")
@@ -343,7 +392,7 @@ def search_image(token: str):
     Only reachable with the private result token, and only until the file is deleted.
     """
     row = db.get_by_token(token)
-    review = db.get_review(row["id"]) if row else None
+    review = db.get_review(row["id"]) if row and row["kind"] in ("image", "video") else None
     if not review or not review["media_path"] or not Path(review["media_path"]).exists():
         raise HTTPException(404, "Not available")
     path = worker.make_search_image(Path(review["media_path"]), row["kind"])
@@ -540,14 +589,56 @@ def csrf_token() -> str:
     return hmac.new(key, b"admin-forms", hashlib.sha256).hexdigest()[:32]
 
 
+VENDORS = {"sightengine": "Sightengine", "aiornot": "AI or Not", "fake": "Test engine"}
+
+
 @app.get("/admin", response_class=HTMLResponse, dependencies=[Depends(admin)])
 def admin_home(request: Request):
-    return render(request, "admin.html", "en", rows=db.recent_requests(100),
+    rows = db.recent_requests(100)
+    excerpts = {}
+    for r in rows:
+        if r["kind"] == "text" and r["media_path"] and Path(r["media_path"]).exists():
+            excerpts[r["id"]] = Path(r["media_path"]).read_text(encoding="utf-8", errors="replace")[:1500]
+    return render(request, "admin.html", "en", rows=rows,
                   today=db.checks_today(), limit=settings().daily_check_limit,
                   usage=budget(), per_user_rows=db.per_user_today(), interest=db.interest_summary(),
                   meta_text=lambda m: meta_check.short_text(json.loads(m)),
-                  free_checks=settings().free_checks,
+                  free_checks=settings().free_checks, excerpts=excerpts,
+                  engine_rows=db.engine_results_for([r["id"] for r in rows]), vendors=VENDORS,
+                  engines_on=engines.all_engines(),
                   csrf=csrf_token(), verdicts=texts.VERDICTS)
+
+
+@app.get("/admin/engines", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_engines(request: Request):
+    s = settings()
+    return render(request, "admin_engines.html", "en", s=s, csrf=csrf_token(), usage=budget(),
+                  aiornot_today=db.engine_checks_today("aiornot"), saved=request.query_params.get("saved"))
+
+
+@app.post("/admin/engines", dependencies=[Depends(admin)])
+async def admin_engines_save(request: Request):
+    """Save engine keys and switches into .env (never into code). Takes effect at once."""
+    form = await request.form()
+    if not secrets.compare_digest(str(form.get("csrf", "")), csrf_token()):
+        raise HTTPException(403, "Bad form token")
+    values = {
+        "SIGHTENGINE_PUBLIC": "1" if form.get("sightengine_public") else "0",
+        "AIORNOT_PUBLIC": "1" if form.get("aiornot_public") else "0",
+        "AIORNOT_KINDS": ",".join(k for k in engines.KINDS if form.get(f"aiornot_{k}")),
+    }
+    key = str(form.get("aiornot_api_key", "")).strip()
+    if key:  # empty = keep the saved key
+        values["AIORNOT_API_KEY"] = key
+    if form.get("aiornot_remove"):
+        values["AIORNOT_API_KEY"] = ""
+    try:
+        values["AIORNOT_DAILY_LIMIT"] = str(max(0, int(str(form.get("aiornot_daily_limit", "20")))))
+    except ValueError:
+        pass
+    save_env(values)
+    log.info("Engine settings saved from the admin page")
+    return RedirectResponse("/admin/engines?saved=1", status_code=303)
 
 
 @app.get("/admin/media/{request_id}", dependencies=[Depends(admin)])

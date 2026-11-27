@@ -143,7 +143,7 @@ def read_video(path: Path) -> dict:
 
 
 def read_metadata(path: Path, kind: str) -> dict:
-    return read_video(path) if kind == "video" else read_image(path)
+    return read_video(path) if kind in ("video", "audio") else read_image(path)
 
 
 def short_text(info: dict) -> str:

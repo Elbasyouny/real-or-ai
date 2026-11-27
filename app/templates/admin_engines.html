@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block style %}
+  main { max-width:760px; }
+  input[type=text], input[type=password], input[type=number] { width:100%; padding:10px; border-radius:10px;
+    border:1px solid var(--line); background:var(--bg); color:var(--ink); font:inherit; }
+  label.row { display:flex; gap:10px; align-items:flex-start; margin:10px 0; }
+  label.row input { width:20px; height:20px; margin-top:3px; flex:none; accent-color:var(--accent); }
+  .kinds { display:flex; gap:16px; flex-wrap:wrap; }
+  .kinds label { display:flex; gap:6px; align-items:center; }
+{% endblock %}
+{% block content %}
+<h2>🔬 Engines &amp; API keys</h2>
+<p><a href="/admin">← Back to checks</a></p>
+{% if saved %}<div class="card" style="border-color:rgba(47,211,160,.5)">✅ Saved. It works from the next check.</div>{% endif %}
+<p class="muted">Visitors only ever see "Engine 1", "Engine 2"... The company names are shown here only.
+Keys are saved in the <code>.env</code> file on this computer, never in the code.</p>
+
+<form method="post" action="/admin/engines">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+
+  <div class="card">
+    <strong>Engine 1 · Sightengine</strong> — photos &amp; videos
+    <p class="muted">Key: {{ "✅ saved" if s.sightengine_api_user else "❌ missing (use /setup)" }} ·
+      today {{ usage['used_day'] }} / {{ usage['per_day'] }} operations</p>
+    <label class="row"><input type="checkbox" name="sightengine_public" {{ 'checked' if s.sightengine_public }}>
+      <span>Run for everyone (its terms allow this on the paid plans; Free is for testing)</span></label>
+  </div>
+
+  <div class="card">
+    <strong>Engine 2 · AI or Not</strong> — photos, videos, voice, text
+    <p class="muted">Key: {{ "✅ saved" if s.aiornot_api_key else "❌ not added yet" }} ·
+      today {{ aiornot_today }} / {{ s.aiornot_daily_limit }} calls</p>
+    <p><label>API key (from aiornot.com → Dashboard → API). Leave empty to keep the saved one.<br>
+      <input type="password" name="aiornot_api_key" autocomplete="off" placeholder="{{ 'saved, leave empty to keep' if s.aiornot_api_key else 'paste the key here' }}"></label></p>
+    <p style="margin-bottom:4px">What to send it (your plan must include it):</p>
+    <div class="kinds">
+      {% for k, name in [('image','Photos'), ('video','Videos'), ('audio','Voice'), ('text','Text')] %}
+      <label><input type="checkbox" name="aiornot_{{ k }}" {{ 'checked' if k in s.aiornot_kinds }}> {{ name }}</label>
+      {% endfor %}
+    </div>
+    <p class="muted" style="font-size:13px">Free plan: photos (20 checks) and text. Video and voice need Pro or Business.</p>
+    <p><label>Max calls per day (protects your credits)<br>
+      <input type="number" name="aiornot_daily_limit" min="0" value="{{ s.aiornot_daily_limit }}"></label></p>
+    <label class="row"><input type="checkbox" name="aiornot_public" {{ 'checked' if s.aiornot_public }}>
+      <span><b>Run for everyone.</b> Only tick this on the <b>Business</b> plan: AI or Not's Free and Pro plans
+      are for your own use only. Before ticking it, the Privacy Policy must also list AI or Not.</span></label>
+    {% if s.aiornot_api_key %}<label class="row"><input type="checkbox" name="aiornot_remove"> <span>Remove the saved key</span></label>{% endif %}
+  </div>
+
+  <button class="btn wide" type="submit">💾 Save</button>
+</form>
+{% endblock %}

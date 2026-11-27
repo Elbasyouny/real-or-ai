@@ -11,7 +11,18 @@
 {% endblock %}
 {% block content %}
 <h2>Admin · checks</h2>
-<p><a href="/admin/stats">📊 Daily stats &amp; repeat users</a> · <a href="/admin/export.csv">⬇️ Download CSV</a> · <a href="/admin/logout">Log out</a></p>
+<p><a href="/admin/engines">🔬 Engines &amp; API keys</a> · <a href="/admin/stats">📊 Daily stats &amp; repeat users</a> · <a href="/admin/export.csv">⬇️ Download CSV</a> · <a href="/admin/logout">Log out</a></p>
+<div class="card">
+  <strong>🔬 Engines connected</strong>
+  {% if engines_on %}
+  <ul class="list" style="margin-top:6px">
+    {% for e in engines_on %}
+    <li>Engine {{ e.number }} = <b>{{ e.vendor }}</b> · {{ e.kinds|sort|join(', ') or 'nothing selected' }} ·
+      {% if e.public %}<span class="v-real">runs for everyone</span>{% else %}<span class="v-unclear">only your own checks (owner testing)</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">No engine has an API key yet. <a href="/admin/engines">Add one</a>.</p>{% endif %}
+</div>
 <div class="card">
   <strong>💰 Would people pay? (no one is charged)</strong>
   <table class="kv" style="margin-top:8px">
@@ -47,6 +58,10 @@
       {% if r['media_path'] and r['token'] %}
         {% if r['kind'] == 'video' %}
           <video src="/admin/media/{{ r['id'] }}" controls playsinline preload="metadata"></video>
+        {% elif r['kind'] == 'audio' %}
+          <div class="gone">🎙️</div><audio src="/admin/media/{{ r['id'] }}" controls preload="none" style="width:100%"></audio>
+        {% elif r['kind'] == 'text' %}
+          <div class="gone" style="white-space:pre-wrap;text-align:start;max-height:220px;overflow:auto;font-size:13px">{{ excerpts.get(r['id'], '') }}</div>
         {% else %}
           <img src="/admin/media/{{ r['id'] }}" alt="submission {{ r['id'] }}" loading="lazy">
         {% endif %}
@@ -61,9 +76,14 @@
         <tr><td class="muted">Status</td><td>{{ r['status'] }}</td></tr>
         {% if r['verdict'] %}
         <tr><td class="muted">Auto</td><td class="v-{{ r['verdict'] }}"><b>{{ verdicts[r['verdict']]['en'] }}</b> ({{ r['reason'] }})</td></tr>
-        <tr><td class="muted">Scores</td><td>AI-generated {{ '%.2f'|format(r['ai_score']) if r['ai_score'] is not none else '–' }}
+        <tr><td class="muted">Combined</td><td>AI-generated {{ '%.2f'|format(r['ai_score']) if r['ai_score'] is not none else '–' }}
             · deepfake {{ '%.2f'|format(r['deepfake_score']) if r['deepfake_score'] is not none else '–' }}
             {% if r['confidence'] %} · confidence {{ r['confidence'] }}{% endif %}</td></tr>
+        {% for e in engine_rows.get(r['id'], []) %}
+        <tr><td class="muted">Engine {{ e['number'] }}</td><td>{{ vendors.get(e['engine'], e['engine']) }}:
+          {% if e['status'] == 'ok' %}<b class="v-{{ e['label'] }}">{{ e['label'] }}</b> · AI {{ '%.2f'|format(e['ai_score']) }}{% if e['deepfake_score'] is not none %} · deepfake {{ '%.2f'|format(e['deepfake_score']) }}{% endif %}{% if e['extra'] %} <span class="muted">{{ e['extra'] }}</span>{% endif %}
+          {% else %}<span class="v-unclear">{{ e['status'] }}</span> {{ e['error'] or '' }}{% endif %}</td></tr>
+        {% endfor %}
         {% if r['frame_scores'] %}<tr><td class="muted">Frames</td><td>[AI, deepfake] per frame: {{ r['frame_scores'] }}</td></tr>{% endif %}
         <tr><td class="muted">C2PA</td><td>{{ r['c2pa'] }}</td></tr>
         {% if r['meta'] %}<tr><td class="muted">Metadata</td><td>{{ meta_text(r['meta']) }}</td></tr>{% endif %}

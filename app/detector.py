@@ -1,4 +1,7 @@
 """
+The detection services ("engines"): Engine 1 is Sightengine, Engine 2 is AI or
+Not. engines.py decides which ones run for each check.
+
 AI-generation / deepfake detection via the Sightengine API.
 
 - Photos: one API call with two models: "genai" (fully AI-made or AI-edited)
@@ -76,9 +79,9 @@ def extract_frames(path: Path, out_dir: Path, count: int) -> list[Path]:
     return frames
 
 
-def shrink_if_needed(path: Path, tmp_dir: Path) -> Path:
-    """Sightengine accepts images up to 12 MB; make a smaller copy if needed."""
-    if path.stat().st_size <= 11 * 1024 * 1024:
+def shrink_if_needed(path: Path, tmp_dir: Path, limit_mb: float = 11) -> Path:
+    """Sightengine accepts images up to 12 MB (AI or Not: 10); make a smaller copy if needed."""
+    if path.stat().st_size <= limit_mb * 1024 * 1024:
         return path
     from PIL import Image
     out = tmp_dir / "small.jpg"
@@ -198,10 +201,154 @@ class SightengineDetector:
         }
 
 
+# ---------- AI or Not (Engine 2) ----------
+
+AIORNOT_URL = "https://api.aiornot.com"
+
+
+def trim_video(path: Path, out_dir: Path, seconds: int) -> Path:
+    """
+    A clip of at most `seconds` from the middle of the video. Engines that take
+    the whole video charge per second, so this caps the cost of long videos.
+    Falls back to the original file if ffmpeg can't cut it.
+    """
+    duration = video_duration(path) or 0.0
+    if duration <= seconds + 1:
+        return path
+    out = out_dir / f"clip{path.suffix}"
+    subprocess.run(
+        [settings().ffmpeg_path, "-v", "error", "-ss", f"{(duration - seconds) / 2:.2f}",
+         "-i", str(path), "-t", str(seconds), "-c", "copy", "-y", str(out)],
+        capture_output=True, timeout=120,
+    )
+    return out if out.exists() and out.stat().st_size > 0 else path
+
+
+def audio_for_api(path: Path, out_dir: Path, seconds: int) -> Path:
+    """
+    Turn any voice note (WhatsApp .opus/.ogg, .m4a, .mp3...) into a plain WAV
+    of at most `seconds`, a format every voice detector accepts.
+    """
+    out = out_dir / "voice.wav"
+    subprocess.run(
+        [settings().ffmpeg_path, "-v", "error", "-i", str(path), "-t", str(seconds),
+         "-vn", "-ac", "1", "-y", str(out)],
+        capture_output=True, timeout=120,
+    )
+    if not out.exists() or out.stat().st_size < 1000:
+        raise DetectorError("could not read the audio file")
+    return out
+
+
+def aligned(confidence, detected) -> float:
+    """
+    'Chance it's AI' from a (confidence, yes/no) pair. The API docs don't say
+    whether confidence is for the AI class or for the yes/no answer, so we line
+    it up with the yes/no: (0.9, yes) -> 0.9, (0.9, no) -> 0.1, (0.2, no) -> 0.2.
+    """
+    c = min(1.0, max(0.0, float(confidence)))
+    if detected is None:
+        return c
+    return c if (c >= 0.5) == bool(detected) else 1.0 - c
+
+
+class AiOrNotDetector:
+    """
+    https://docs.aiornot.com - image, video, voice and text. Sync endpoints.
+    Its plans allow 1-5 requests per second, so calls are spaced out.
+    """
+    _lock = threading.Lock()
+    _last_call = 0.0
+    MIN_GAP = 1.0
+
+    def __init__(self, api_key: str):
+        if not api_key:
+            raise DetectorError("AIORNOT_API_KEY is not set")
+        self.api_key = api_key
+
+    def _post(self, path: str, *, files=None, data=None, params=None, timeout: float = 130) -> dict:
+        with AiOrNotDetector._lock:
+            wait = AiOrNotDetector._last_call + self.MIN_GAP - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                resp = httpx.post(AIORNOT_URL + path, headers={"Authorization": f"Bearer {self.api_key}"},
+                                  files=files, data=data, params=params, timeout=timeout)
+            except httpx.HTTPError as exc:
+                raise DetectorError(f"AI or Not network error: {exc}") from exc
+            finally:
+                AiOrNotDetector._last_call = time.monotonic()
+        if resp.status_code in (402, 429):  # out of credits / too many requests
+            raise DetectorError(f"AI or Not {resp.status_code}: {resp.text[:200]}", code="quota")
+        if resp.status_code >= 400:
+            raise DetectorError(f"AI or Not {resp.status_code}: {resp.text[:200]}")
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise DetectorError("AI or Not: unreadable reply") from exc
+
+    def check(self, path: Path, kind: str, progress=None) -> dict:
+        if progress:
+            progress(1, 1)
+        s = settings()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            if kind == "text":
+                j = self._post("/v2/text/sync", data={"text": path.read_text(encoding="utf-8")}, timeout=60)
+                t = (j.get("report") or {}).get("ai_text") or {}
+                if t.get("confidence") is None:
+                    raise DetectorError("AI or Not: no text score in the reply")
+                return {"ai": aligned(t["confidence"], t.get("is_detected")), "deepfake": None,
+                        "words": (j.get("metadata") or {}).get("word_count")}
+            if kind == "audio":
+                wav = audio_for_api(path, tmp, s.audio_seconds)
+                with wav.open("rb") as f:
+                    j = self._post("/v1/reports/voice", files={"file": ("voice.wav", f, "audio/wav")})
+                r = j.get("report") or {}
+                if r.get("confidence") is None:
+                    raise DetectorError("AI or Not: no voice score in the reply")
+                verdict = r.get("verdict")
+                return {"ai": aligned(r["confidence"], {"ai": True, "human": False}.get(verdict)),
+                        "deepfake": None, "engine_verdict": verdict}
+            if kind == "video":
+                clip = trim_video(path, tmp, s.video_api_seconds)
+                with clip.open("rb") as f:
+                    j = self._post("/v2/video/sync", files={"video": (clip.name, f)},
+                                   params={"only": ["ai_video", "ai_voice", "deepfake_video"]})
+                r = j.get("report") or {}
+                v = r.get("ai_video") or {}
+                if v.get("confidence") is None:
+                    raise DetectorError("AI or Not: no video score in the reply")
+                dfv, voice = r.get("deepfake_video") or {}, r.get("ai_voice") or {}
+                out = {"ai": aligned(v["confidence"], v.get("is_detected")), "deepfake": None,
+                       "seconds": (r.get("meta") or {}).get("duration")}
+                if dfv.get("confidence") is not None and not dfv.get("no_faces_found"):
+                    out["deepfake"] = aligned(dfv["confidence"], dfv.get("is_detected"))
+                if voice.get("confidence") is not None:  # a cloned voice in the soundtrack
+                    out["ai_voice"] = round(aligned(voice["confidence"], voice.get("is_detected")), 3)
+                return out
+            # image
+            img = shrink_if_needed(path, tmp, limit_mb=9.5)
+            with img.open("rb") as f:
+                j = self._post("/v2/image/sync", files={"image": (img.name, f)},
+                               params={"only": ["ai_generated", "deepfake"]}, timeout=60)
+            r = j.get("report") or {}
+            g = r.get("ai_generated") or {}
+            ai_part = g.get("ai") or {}
+            if ai_part.get("confidence") is None:
+                raise DetectorError("AI or Not: no image score in the reply")
+            out = {"ai": aligned(ai_part["confidence"], ai_part.get("is_detected")), "deepfake": None,
+                   "engine_verdict": g.get("verdict")}
+            d = r.get("deepfake") or {}
+            if d.get("confidence") is not None:
+                out["deepfake"] = aligned(d["confidence"], d.get("is_detected"))
+            return out
+
+
 class FakeDetector:
     """Used in tests and local demos: no API calls, returns fixed scores."""
 
-    def __init__(self, ai: float = 0.5, deepfake: float = 0.05):
+    def __init__(self, ai: float = 0.5, deepfake: float | None = 0.05):
         self.ai, self.deepfake = ai, deepfake
 
     def check(self, path: Path, kind: str, progress=None) -> dict:
@@ -211,6 +358,8 @@ class FakeDetector:
             frames = extract_frames(path, path.parent, 1)  # still exercises ffmpeg
             for f in frames:
                 f.unlink(missing_ok=True)
+        if kind in ("audio", "text"):  # these engines give no face-swap score
+            return {"ai": self.ai, "deepfake": None, "frames": 1}
         return {"ai": self.ai, "deepfake": self.deepfake, "frames": 1}
 
 

@@ -1,57 +1,92 @@
 """
 Runs ONE check from start to finish, in the background:
-  1. read Content Credentials (C2PA)
-  2. run the AI / deepfake detector
-  3. decide the verdict and save it in the log
+  1. read Content Credentials (C2PA) and the file's hidden details (photos, videos, voice)
+  2. ask every detection engine that runs for this check ("Engine 1", "Engine 2"...)
+  3. combine their answers into one verdict and save everything in the log
   4. keep the file for manual review (deleted later by `purge_expired`),
      or delete it right away if REVIEW_HOURS is 0
 """
 import json
 import logging
+import statistics
 from pathlib import Path
 
 from . import c2pa_check, db, meta_check
 from .config import settings
-from .detector import QUOTA_CODES, get_detector
-from .verdict import decide
+from .detector import QUOTA_CODES
+from .engines import for_check as engines_for
+from .verdict import decide_multi, engine_label
 
 log = logging.getLogger(__name__)
 
 
-def process(request_id: int, path: Path, kind: str, phone: str | None = None) -> None:
+def _is_quota(exc: Exception) -> bool:
+    code = getattr(exc, "code", None)
+    return code in QUOTA_CODES or code == "quota"
+
+
+def run_engines(request_id: int, path: Path, kind: str, admin: bool) -> list[dict]:
+    """Ask each engine in turn. One engine failing never stops the others."""
+    engines = engines_for(kind, admin)
+    cost_kind = "video" if path.suffix.lower() in (".gif", ".webp") else kind
+    results = []
+    for i, eng in enumerate(engines, 1):
+        stage = f"engine:{i}:{len(engines)}"
+        db.update_request(request_id, stage=stage)
+        res = {"engine": eng.key, "number": eng.number, "status": "ok",
+               "ai": None, "deepfake": None, "label": None, "extra": None, "error": None}
+        if not eng.allows(cost_kind):
+            res["status"] = "busy"  # this engine's daily budget is used up
+        else:
+            try:
+                out = eng.check(path, kind, progress=lambda j, m, st=stage: db.update_request(
+                    request_id, stage=f"{st}:frame:{j}:{m}"))
+                res["ai"] = float(out["ai"])
+                res["deepfake"] = None if out.get("deepfake") is None else float(out["deepfake"])
+                res["label"] = engine_label(res["ai"], res["deepfake"])
+                res["extra"] = {k: v for k, v in out.items() if k not in ("ai", "deepfake")} or None
+            except Exception as exc:
+                res["status"] = "busy" if _is_quota(exc) else "error"
+                res["error"] = str(exc)[:300]
+                log.warning("Engine %s failed for request %s: %s", eng.key, request_id, res["error"])
+        db.add_engine_result(request_id, kind, res)
+        results.append(res)
+    return results
+
+
+def process(request_id: int, path: Path, kind: str, phone: str | None = None,
+            admin: bool = False) -> None:
     # `stage` lets the result page show live progress while we work
     db.update_request(request_id, stage="credentials")
-    c2 = c2pa_check.read_credentials(path)
-    meta = meta_check.read_metadata(path, kind)  # our own free check (no API)
-    scores, error, quota = None, None, False
-    db.update_request(request_id, stage="detecting")
-    try:
-        scores = get_detector().check(
-            path, kind,
-            progress=lambda i, n: db.update_request(request_id, stage=f"frame:{i}:{n}"))
-    except Exception as exc:
-        error = str(exc)[:300]
-        quota = getattr(exc, "code", None) in QUOTA_CODES
-        log.warning("Detector failed for request %s: %s", request_id, error)
+    if kind == "text":
+        c2, meta = {"found": False}, {}
+    else:
+        c2 = c2pa_check.read_credentials(path)
+        meta = meta_check.read_metadata(path, kind)  # our own free check (no API)
+
+    results = run_engines(request_id, path, kind, admin)
+    ok = [r for r in results if r["ai"] is not None]
 
     db.update_request(request_id, stage="deciding")
-    verdict, reason, confidence = decide(c2, scores, meta)
-    if quota and reason == "failed":
-        reason = "busy"  # tell the user to come back tomorrow, not "we couldn't analyse"
+    verdict, reason, confidence = decide_multi(c2, results, meta, kind)
+    dfs = [r["deepfake"] for r in ok if r["deepfake"] is not None]
+    frames = next((r["extra"].get("frame_scores") for r in ok if r["extra"] and r["extra"].get("frame_scores")), None)
+    errors = "; ".join(f"{r['engine']}: {r['error']}" for r in results if r["error"])
     db.update_request(
         request_id,
-        status="done" if (scores or reason in ("ai_c2pa", "ai_metadata")) else "failed",
-        meta=json.dumps(meta),
+        status="done" if (ok or reason in ("ai_c2pa", "ai_metadata")) else "failed",
+        meta=json.dumps(meta) if meta else None,
         verdict=verdict,
         reason=reason,
         confidence=confidence,
-        frame_scores=json.dumps(scores.get("frame_scores")) if scores and scores.get("frame_scores") else None,
-        ai_score=scores["ai"] if scores else None,
-        deepfake_score=scores["deepfake"] if scores else None,
-        c2pa=c2pa_check.short_text(c2),
+        frame_scores=json.dumps(frames) if frames else None,
+        # the combined scores: the average over the engines that answered
+        ai_score=statistics.mean(r["ai"] for r in ok) if ok else None,
+        deepfake_score=statistics.mean(dfs) if dfs else None,
+        c2pa=c2pa_check.short_text(c2) if kind != "text" else "n/a",
         c2pa_found=int(bool(c2.get("found"))),
-        c2pa_by=c2pa_check.display_name(c2),
-        error=error,
+        c2pa_by=c2pa_check.display_name(c2) if c2.get("found") else None,
+        error=errors or None,
         stage="done",
     )
     if settings().review_hours > 0:

@@ -1,20 +1,28 @@
-﻿# Real or AI?
+# Real or AI?
 
-A small website (WhatsApp later) where people upload a photo or video and get a verdict:
-**Likely AI**, **Likely real** or **Unclear**, in Arabic or English.
+A small website (WhatsApp later), in **beta**, where people check a photo, video, voice
+recording or text and get a verdict: **Likely AI**, **Likely real** or **Unclear**, in Arabic or
+English, plus what each detection engine said ("Engine 1", "Engine 2"; company names are never
+shown to visitors).
 
 How a check works:
-1. Read any C2PA Content Credentials in the file (`app/c2pa_check.py`).
-2. Send the image, or 3 frames of a video, to Sightengine's AI-generated and deepfake models (`app/detector.py`).
-3. Turn the scores into a verdict (`app/verdict.py`, thresholds in `.env`).
+1. Read any C2PA Content Credentials and hidden details in the file (`app/c2pa_check.py`, `app/meta_check.py`).
+2. Ask each engine that may run for this person (`app/engines.py`):
+   Engine 1 = Sightengine (photos, video frames), Engine 2 = AI or Not (photos, video, voice, text).
+   An engine whose plan is "own use only" runs only for the logged-in owner.
+3. Combine the answers into one verdict (`app/verdict.py`): all agree -> high confidence,
+   some say AI and some say real -> Unclear. Text is never "high" (least reliable kind).
 4. Keep the file for 24 hours so you can review it on `/admin`, then delete it automatically (`app/worker.py`).
+
+Engine keys and switches: `/admin/engines` (saved in `.env`).
 
 ## Files
 | File | What it does |
 |---|---|
 | `app/main.py` | Web pages, the upload, the admin page, the stats |
 | `app/worker.py` | Runs one check in the background; deletes old media |
-| `app/detector.py` | Sightengine API calls and video frame sampling (ffmpeg) |
+| `app/engines.py` | Which engines run for a check (visitor or owner), plan budgets |
+| `app/detector.py` | Sightengine and AI or Not API calls; video frames, clips and voice conversion (ffmpeg) |
 | `app/c2pa_check.py` | Reads Content Credentials |
 | `app/verdict.py` | Verdict rules |
 | `app/texts.py` | Every message, in Arabic and English |

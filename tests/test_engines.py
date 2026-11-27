@@ -1,0 +1,290 @@
+"""Tests for the multi-engine checker: engine panel, voice, text, AI or Not, per-day free checks."""
+import os
+import subprocess
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db, engines
+from app.config import settings
+from app.detector import AiOrNotDetector, DetectorError, FakeDetector, aligned
+from app.main import app
+from app.verdict import decide_multi
+from tests.test_web import ADMIN, client, upload, use_detector  # noqa: F401  (client is a fixture)
+
+NO_C2PA = {"found": False}
+TEXT = ("The committee met on Tuesday to review the proposal for the new community garden. "
+        "Members discussed the budget, the location near the school, and who would water the "
+        "plants during the summer holidays. Most agreed the idea was good, but a few worried "
+        "about parking. A final vote is planned for next month after a site visit.")
+
+
+@pytest.fixture
+def voice(tmp_path) -> Path:
+    """A 2-second test tone saved as a voice note."""
+    p = tmp_path / "note.wav"
+    subprocess.run([os.environ.get("FFMPEG_PATH", "ffmpeg"), "-v", "error", "-f", "lavfi",
+                    "-i", "sine=frequency=300:duration=2", "-y", str(p)], check=True, timeout=60)
+    return p
+
+
+# ---------- combining engines ----------
+
+def ok(ai, df=None):
+    return {"ai": ai, "deepfake": df, "status": "ok"}
+
+
+@pytest.mark.parametrize("results,expected", [
+    ([ok(0.97), ok(0.91)], ("ai", "engines_ai_all", "high")),
+    ([ok(0.02, 0.01), ok(0.05)], ("real", "engines_real_all", "high")),
+    ([ok(0.97), ok(0.02)], ("unclear", "disagree", None)),
+    ([ok(0.97), ok(0.5)], ("ai", "engines_ai", "medium")),
+    ([ok(0.02), ok(0.5)], ("real", "engines_real", "medium")),
+    ([ok(0.97), ok(0.5), ok(0.5)], ("unclear", "unclear", None)),
+    ([ok(0.10, 0.95), ok(0.9)], ("ai", "engines_ai_all", "high")),       # deepfake counts as AI
+    ([ok(0.97), {"ai": None, "status": "error"}], ("ai", "ai_generated", "high")),  # one answered
+    ([{"ai": None, "status": "busy"}, {"ai": None, "status": "busy"}], ("unclear", "busy", None)),
+    ([{"ai": None, "status": "error"}], ("unclear", "failed", None)),
+])
+def test_decide_multi(results, expected):
+    assert decide_multi(NO_C2PA, results) == expected
+
+
+def test_decide_multi_provenance_wins_and_text_is_never_high():
+    assert decide_multi({"found": True, "ai": True}, [ok(0.01), ok(0.02)])[1] == "ai_c2pa"
+    assert decide_multi(NO_C2PA, [ok(0.99), ok(0.98)], kind="text") == ("ai", "engines_ai_all", "medium")
+    assert decide_multi(NO_C2PA, [ok(0.01)], kind="audio") == ("real", "real_plain", "high")
+
+
+# ---------- the result page ----------
+
+def test_two_engines_agree_and_names_stay_hidden(client, jpeg, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.97, 0.02), FakeDetector(0.93, 0.01))
+    page = client.get(upload(client, jpeg, "image/jpeg").headers["location"] + "?lang=en").text
+    assert "Every detection engine that checked it found strong signs of AI" in page
+    assert "Engine 1" in page and "Engine 2" in page and "Engines: 2 · AI: 2" in page
+    assert "AI signal: 97%" in page and "AI signal: 93%" in page
+    assert "Fake 1" not in page and "Fake 2" not in page  # company names never reach visitors
+    rows = db.engine_results_for([db.recent_requests()[0]["id"]])
+    assert [r["label"] for r in next(iter(rows.values()))] == ["ai", "ai"]
+    # The admin page shows which engine answered what
+    admin = client.get("/admin", auth=ADMIN).text
+    assert "fake1" in admin and "fake2" in admin
+
+
+def test_engines_disagree_gives_unclear(client, jpeg, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.97, 0.02), FakeDetector(0.03, 0.02))
+    page = client.get(upload(client, jpeg, "image/jpeg").headers["location"] + "?lang=en").text
+    assert "Unclear" in page and "The detection engines disagree" in page
+
+
+def test_one_engine_failing_doesnt_stop_the_other(client, jpeg, monkeypatch):
+    class Broken:
+        def check(self, path, kind, progress=None):
+            raise RuntimeError("engine down")
+    use_detector(monkeypatch, Broken(), FakeDetector(0.02, 0.01))
+    page = client.get(upload(client, jpeg, "image/jpeg").headers["location"] + "?lang=en").text
+    assert "Likely a real photo" in page and "check it this time" in page
+    row = db.recent_requests()[0]
+    assert row["status"] == "done" and "engine down" in row["error"]
+
+
+# ---------- voice and text ----------
+
+def test_voice_check(client, voice, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.03))
+    r = upload(client, voice, "audio/wav")
+    page = client.get(r.headers["location"] + "?lang=en").text
+    assert "Likely a real human voice" in page and "found no signs of AI generation" in page
+    assert "Search for the original" not in page  # reverse image search is for photos/videos
+    assert db.recent_requests()[0]["kind"] == "audio"
+    assert client.get(r.headers["location"] + "/search.jpg").status_code == 404
+    ar = client.get(r.headers["location"] + "?lang=ar").text
+    assert "على الأرجح صوت بشري حقيقي" in ar
+
+
+def test_whatsapp_voice_note_is_recognised(client, voice, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.03))
+    # WhatsApp shares voice notes as .opus files, often without a proper type
+    opus = voice.with_name("PTT-20261127-WA0001.opus")
+    opus.write_bytes(voice.read_bytes())
+    r = upload(client, opus, "application/octet-stream")
+    assert r.status_code == 303 and db.recent_requests()[0]["kind"] == "audio"
+
+
+def test_text_check(client, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.99))
+    r = client.post("/check", data={"text": TEXT, "lang": "en"}, follow_redirects=False)
+    assert r.status_code == 303
+    page = client.get(r.headers["location"] + "?lang=en").text
+    assert "Likely written by AI" in page and "Confidence: medium" in page  # text is never "high"
+    assert "Never use the result alone to accuse anyone" in page
+    assert "community garden" in page  # the user sees what was checked
+    row = db.recent_requests()[0]
+    assert row["kind"] == "text" and row["media_path"].endswith(".txt")
+    assert Path(row["media_path"]).read_text(encoding="utf-8") == TEXT
+    # Deleting removes the saved text too
+    client.post(r.headers["location"] + "/delete", data={"lang": "en"})
+    assert not Path(row["media_path"]).exists()
+
+
+def test_text_too_short_keeps_what_was_typed(client):
+    r = client.post("/check", data={"text": "Is this AI?", "lang": "en"})
+    assert r.status_code == 400 and "too short" in r.text and "Is this AI?" in r.text
+    assert 'data-start="text"' in r.text  # the Text tab stays open
+
+
+def test_voice_and_text_need_an_engine(client, voice, monkeypatch):
+    # Real mode with only Sightengine (photos/videos): voice and text are "coming soon"
+    monkeypatch.setenv("DETECTOR", "sightengine")
+    monkeypatch.setenv("SIGHTENGINE_API_USER", "u")
+    monkeypatch.setenv("SIGHTENGINE_API_SECRET", "s")
+    settings.cache_clear()
+    home = client.get("/?lang=en").text
+    assert home.count('class="soon"') == 2
+    r = upload(client, voice, "audio/wav")
+    assert r.status_code == 400 and "available yet" in r.text
+    assert db.recent_requests()[0]["status"] == "unavailable"
+    assert "3 of 3 free checks left" in client.get("/?lang=en").text  # didn't use a free check
+
+
+def test_visitors_only_get_engines_their_terms_allow(monkeypatch):
+    monkeypatch.setenv("DETECTOR", "sightengine")
+    monkeypatch.setenv("SIGHTENGINE_API_USER", "u")
+    monkeypatch.setenv("SIGHTENGINE_API_SECRET", "s")
+    monkeypatch.setenv("AIORNOT_API_KEY", "k")
+    settings.cache_clear()
+    assert [e.vendor for e in engines.for_check("image", admin=False)] == ["Sightengine"]
+    assert [e.vendor for e in engines.for_check("image", admin=True)] == ["Sightengine", "AI or Not"]
+    assert engines.available_kinds(False)["text"] is False and engines.available_kinds(True)["text"] is True
+    monkeypatch.setenv("AIORNOT_PUBLIC", "1")  # e.g. after moving to the Business plan
+    settings.cache_clear()
+    assert len(engines.for_check("image", admin=False)) == 2
+
+
+# ---------- free checks renew every day ----------
+
+def test_free_checks_renew_the_next_day(client, jpeg, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.02, 0.01))
+    for _ in range(3):
+        upload(client, jpeg, "image/jpeg")
+    assert "used your 3 free checks for today" in client.get("/?lang=en").text
+    with db.connect() as c:  # pretend those checks were yesterday
+        c.execute("UPDATE requests SET day='2000-01-01'")
+    assert "3 of 3 free checks left today" in client.get("/?lang=en").text
+
+
+# ---------- admin: engines page ----------
+
+def test_admin_can_add_an_engine_key(client, env):
+    page = client.get("/admin/engines", auth=ADMIN).text
+    assert "AI or Not" in page and "not added yet" in page
+    csrf = page.split('name="csrf" value="')[1].split('"')[0]
+    r = client.post("/admin/engines", auth=ADMIN, follow_redirects=False,
+                    data={"csrf": csrf, "aiornot_api_key": "secret-key-123", "aiornot_image": "on",
+                          "aiornot_text": "on", "aiornot_daily_limit": "15", "sightengine_public": "on"})
+    assert r.status_code == 303
+    s = settings()
+    assert s.aiornot_api_key == "secret-key-123" and s.aiornot_kinds == {"image", "text"}
+    assert s.aiornot_daily_limit == 15 and s.aiornot_public is False
+    assert "AIORNOT_API_KEY=secret-key-123" in (env / ".env").read_text()
+    assert "secret-key-123" not in client.get("/admin/engines", auth=ADMIN).text  # never shown back
+    assert client.post("/admin/engines", auth=ADMIN, data={"csrf": "wrong"}).status_code == 403
+
+
+# ---------- the AI or Not client (network replaced by fake replies) ----------
+
+class Reply:
+    def __init__(self, status, data):
+        self.status_code, self._data, self.text = status, data, str(data)
+
+    def json(self):
+        return self._data
+
+
+@pytest.fixture
+def aiornot(monkeypatch):
+    calls = []
+
+    def answer(replies):
+        it = iter(replies)
+
+        def fake_post(url, headers=None, files=None, data=None, params=None, timeout=None):
+            calls.append({"url": url, "headers": headers, "files": files, "data": data, "params": params})
+            return next(it)
+        monkeypatch.setattr(httpx, "post", fake_post)
+        det = AiOrNotDetector("key-1")
+        det.MIN_GAP = 0
+        return det
+    answer.calls = calls
+    return answer
+
+
+def test_aligned_scores():
+    assert aligned(0.9, True) == 0.9 and aligned(0.2, False) == 0.2
+    assert aligned(0.9, False) == pytest.approx(0.1) and aligned(0.7, None) == 0.7
+
+
+def test_aiornot_image(aiornot, jpeg):
+    det = aiornot([Reply(200, {"report": {
+        "ai_generated": {"verdict": "ai", "ai": {"is_detected": True, "confidence": 0.96},
+                         "human": {"is_detected": False, "confidence": 0.04}},
+        "deepfake": {"is_detected": False, "confidence": 0.03}}})])
+    out = det.check(jpeg, "image")
+    assert out["ai"] == 0.96 and out["deepfake"] == 0.03 and out["engine_verdict"] == "ai"
+    call = aiornot.calls[0]
+    assert call["url"].endswith("/v2/image/sync") and call["headers"]["Authorization"] == "Bearer key-1"
+    assert "image" in call["files"] and call["params"]["only"] == ["ai_generated", "deepfake"]
+
+
+def test_aiornot_text(aiornot, tmp_path):
+    t = tmp_path / "t.txt"
+    t.write_text(TEXT, encoding="utf-8")
+    det = aiornot([Reply(200, {"report": {"ai_text": {"confidence": 0.12, "is_detected": False}},
+                               "metadata": {"word_count": 60}})])
+    out = det.check(t, "text")
+    assert out["ai"] == 0.12 and out["words"] == 60
+    assert aiornot.calls[0]["data"] == {"text": TEXT} and aiornot.calls[0]["url"].endswith("/v2/text/sync")
+
+
+def test_aiornot_voice_converts_to_wav(aiornot, voice):
+    opus = voice.with_name("note.m4a")
+    subprocess.run([os.environ.get("FFMPEG_PATH", "ffmpeg"), "-v", "error", "-i", str(voice),
+                    "-y", str(opus)], check=True, timeout=60)
+    det = aiornot([Reply(200, {"report": {"verdict": "human", "confidence": 0.93}})])
+    out = det.check(opus, "audio")
+    assert out["ai"] == pytest.approx(0.07) and out["engine_verdict"] == "human"
+    name, _f, ctype = aiornot.calls[0]["files"]["file"]
+    assert name == "voice.wav" and ctype == "audio/wav"
+
+
+def test_aiornot_video(aiornot, mp4):
+    det = aiornot([Reply(200, {"report": {
+        "ai_video": {"is_detected": True, "confidence": 0.91},
+        "ai_voice": {"is_detected": True, "confidence": 0.88},
+        "deepfake_video": {"is_detected": False, "confidence": 0.1, "no_faces_found": False},
+        "meta": {"duration": 4}}})])
+    out = det.check(mp4, "video")
+    assert out["ai"] == 0.91 and out["deepfake"] == 0.1 and out["ai_voice"] == 0.88
+    assert aiornot.calls[0]["params"]["only"] == ["ai_video", "ai_voice", "deepfake_video"]
+
+
+def test_aiornot_out_of_credits_is_quota(aiornot, jpeg):
+    det = aiornot([Reply(402, {"detail": "Insufficient credits"})])
+    with pytest.raises(DetectorError) as e:
+        det.check(jpeg, "image")
+    assert e.value.code == "quota"
+
+
+def test_long_video_is_cut_before_sending(tmp_path, monkeypatch):
+    from app.detector import trim_video
+    p = tmp_path / "long.mp4"
+    subprocess.run([os.environ.get("FFMPEG_PATH", "ffmpeg"), "-v", "error", "-f", "lavfi",
+                    "-i", "testsrc=duration=12:size=160x120:rate=10", "-pix_fmt", "yuv420p",
+                    "-y", str(p)], check=True, timeout=60)
+    from app.detector import video_duration
+    clip = trim_video(p, tmp_path, 5)
+    assert clip != p and video_duration(clip) <= 6.5
+    assert trim_video(p, tmp_path, 30) == p  # short enough: sent as it is
