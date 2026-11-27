@@ -33,6 +33,12 @@ def env(tmp_path, monkeypatch):
         "AIORNOT_KINDS": "image,text",
         "AIORNOT_DAILY_LIMIT": "20",
         "FREE_CHECKS": "3",
+        "PANGRAM_API_KEY": "",
+        "PANGRAM_PUBLIC": "0",
+        "PANGRAM_KINDS": "image,text",
+        "DFD_API_KEY": "",
+        "DFD_PUBLIC": "0",
+        "DFD_KINDS": "audio",
     }
     for k, v in values.items():
         monkeypatch.setenv(k, v)

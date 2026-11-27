@@ -589,7 +589,9 @@ def csrf_token() -> str:
     return hmac.new(key, b"admin-forms", hashlib.sha256).hexdigest()[:32]
 
 
-VENDORS = {"sightengine": "Sightengine", "aiornot": "AI or Not", "fake": "Test engine"}
+VENDORS = {"sightengine": "Sightengine", "aiornot": "AI or Not", "pangram": "Pangram",
+           "dfd": "DeepfakeDetector.ai", "fake": "Test engine"}
+KIND_NAMES = {"image": "📷 Photos", "video": "🎥 Videos", "audio": "🎙️ Voice", "text": "📝 Text"}
 
 
 @app.get("/admin", response_class=HTMLResponse, dependencies=[Depends(admin)])
@@ -612,8 +614,18 @@ def admin_home(request: Request):
 @app.get("/admin/engines", response_class=HTMLResponse, dependencies=[Depends(admin)])
 def admin_engines(request: Request):
     s = settings()
+    keyed = []
+    for prefix, vendor, number, supports, _make, how, note in engines.KEYED:
+        keyed.append({"prefix": prefix, "vendor": vendor, "number": number, "supports": supports,
+                      "supports_text": ", ".join(KIND_NAMES[k].split(" ", 1)[1].lower() for k in supports),
+                      "has_key": bool(getattr(s, f"{prefix}_api_key")), "kinds": getattr(s, f"{prefix}_kinds"),
+                      "public": getattr(s, f"{prefix}_public"), "limit": getattr(s, f"{prefix}_daily_limit"),
+                      "today": db.engine_checks_today(prefix), "how": how, "note": note})
+    per_kind = {k: {"owner": len(engines.for_check(k, True)), "public": len(engines.for_check(k, False))}
+                for k in engines.KINDS}
     return render(request, "admin_engines.html", "en", s=s, csrf=csrf_token(), usage=budget(),
-                  aiornot_today=db.engine_checks_today("aiornot"), saved=request.query_params.get("saved"))
+                  keyed=keyed, per_kind=per_kind, kind_names=KIND_NAMES,
+                  saved=request.query_params.get("saved"))
 
 
 @app.post("/admin/engines", dependencies=[Depends(admin)])
@@ -622,20 +634,20 @@ async def admin_engines_save(request: Request):
     form = await request.form()
     if not secrets.compare_digest(str(form.get("csrf", "")), csrf_token()):
         raise HTTPException(403, "Bad form token")
-    values = {
-        "SIGHTENGINE_PUBLIC": "1" if form.get("sightengine_public") else "0",
-        "AIORNOT_PUBLIC": "1" if form.get("aiornot_public") else "0",
-        "AIORNOT_KINDS": ",".join(k for k in engines.KINDS if form.get(f"aiornot_{k}")),
-    }
-    key = str(form.get("aiornot_api_key", "")).strip()
-    if key:  # empty = keep the saved key
-        values["AIORNOT_API_KEY"] = key
-    if form.get("aiornot_remove"):
-        values["AIORNOT_API_KEY"] = ""
-    try:
-        values["AIORNOT_DAILY_LIMIT"] = str(max(0, int(str(form.get("aiornot_daily_limit", "20")))))
-    except ValueError:
-        pass
+    values = {"SIGHTENGINE_PUBLIC": "1" if form.get("sightengine_public") else "0"}
+    for prefix, _vendor, _number, supports, _make, _how, _note in engines.KEYED:
+        env = prefix.upper()
+        values[f"{env}_PUBLIC"] = "1" if form.get(f"{prefix}_public") else "0"
+        values[f"{env}_KINDS"] = ",".join(k for k in supports if form.get(f"{prefix}_{k}"))
+        key = str(form.get(f"{prefix}_api_key", "")).strip()
+        if key:  # empty = keep the saved key
+            values[f"{env}_API_KEY"] = key
+        if form.get(f"{prefix}_remove"):
+            values[f"{env}_API_KEY"] = ""
+        try:
+            values[f"{env}_DAILY_LIMIT"] = str(max(0, int(str(form.get(f"{prefix}_daily_limit", "")))))
+        except ValueError:
+            pass
     save_env(values)
     log.info("Engine settings saved from the admin page")
     return RedirectResponse("/admin/engines?saved=1", status_code=303)

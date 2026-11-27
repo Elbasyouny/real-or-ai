@@ -288,3 +288,129 @@ def test_long_video_is_cut_before_sending(tmp_path, monkeypatch):
     clip = trim_video(p, tmp_path, 5)
     assert clip != p and video_duration(clip) <= 6.5
     assert trim_video(p, tmp_path, 30) == p  # short enough: sent as it is
+
+
+# ---------- Engine 3: Pangram (submit a task, then poll) ----------
+
+@pytest.fixture
+def pangram(monkeypatch):
+    from app.detector import PangramDetector
+    sent, polled = [], []
+
+    def run(submit_reply, poll_replies):
+        polls = iter(poll_replies)
+
+        def fake_post(url, headers=None, timeout=None, **kw):
+            sent.append({"url": url, "headers": headers, **kw})
+            return submit_reply
+
+        def fake_get(url, headers=None, timeout=None):
+            polled.append(url)
+            return next(polls)
+        monkeypatch.setattr(httpx, "post", fake_post)
+        monkeypatch.setattr(httpx, "get", fake_get)
+        det = PangramDetector("pg-key")
+        det.POLL_GAP = 0
+        return det
+    run.sent, run.polled = sent, polled
+    return run
+
+
+def test_pangram_text(pangram, tmp_path):
+    t = tmp_path / "t.txt"
+    t.write_text(TEXT, encoding="utf-8")
+    det = pangram(Reply(200, {"task_id": "t1"}), [
+        Reply(200, {"task_id": "t1", "stage": "STAGE_PREPROCESSING"}),
+        Reply(200, {"stage": "STAGE_SUCCESS", "fraction_ai": 0.8, "fraction_ai_assisted": 0.2,
+                    "fraction_human": 0.0, "prediction_short": "AI"})])
+    out = det.check(t, "text")
+    assert out["ai"] == pytest.approx(0.9) and out["engine_verdict"] == "AI"
+    assert pangram.sent[0]["url"].endswith("text.external-api.pangram.com/task")
+    assert pangram.sent[0]["headers"] == {"x-api-key": "pg-key"}
+    assert pangram.sent[0]["json"] == {"text": TEXT, "model": "pangram-4"}
+    assert pangram.polled == ["https://text.external-api.pangram.com/task/t1"] * 2
+
+
+def test_pangram_image(pangram, jpeg):
+    import base64
+    det = pangram(Reply(202, {"task_id": "i1"}), [
+        Reply(200, {"stage": "STAGE_SUCCESS", "prediction": "AI Detected", "ai_likelihood": 0.97,
+                    "detection_source": "model"})])
+    out = det.check(jpeg, "image")
+    assert out["ai"] == 0.97 and out["engine_verdict"] == "AI Detected"
+    body = pangram.sent[0]["json"]
+    assert body["model"] == "pangram-image-flash-1" and base64.b64decode(body["image_b64"]) == jpeg.read_bytes()
+
+
+def test_pangram_image_label_only_and_failure(pangram, jpeg):
+    det = pangram(Reply(202, {"task_id": "i2"}), [
+        Reply(200, {"stage": "STAGE_SUCCESS", "prediction": "Likely No AI", "ai_likelihood": None})])
+    assert det.check(jpeg, "image")["ai"] == 0.15
+    det = pangram(Reply(202, {"task_id": "i3"}), [Reply(200, {"stage": "STAGE_FAILED", "error": {"error": "bad image"}})])
+    with pytest.raises(DetectorError, match="bad image"):
+        det.check(jpeg, "image")
+    det = pangram(Reply(402, {"error": {"error_code": "insufficient_credits"}}), [])
+    with pytest.raises(DetectorError) as e:
+        det.check(jpeg, "image")
+    assert e.value.code == "quota"
+
+
+def test_pangram_video(pangram, mp4):
+    det = pangram(Reply(202, {"task_id": "v1"}), [
+        Reply(200, {"stage": "STAGE_VIDEO_INFERENCE"}),
+        Reply(200, {"stage": "STAGE_SUCCESS", "fraction_ai": 0.6, "fraction_mixed": 0.2,
+                    "fraction_human": 0.2, "prediction_short": "ai"})])
+    out = det.check(mp4, "video")
+    assert out["ai"] == pytest.approx(0.7)
+    assert pangram.sent[0]["url"].endswith("/v1/video/tasks") and "file" in pangram.sent[0]["files"]
+
+
+# ---------- Engine 4: DeepfakeDetector.ai (upload link, upload, verdict) ----------
+
+def test_deepfakedetector_voice(monkeypatch, voice):
+    from app.detector import DeepfakeDetectorAI
+    calls = []
+    replies = iter([
+        Reply(200, {"data": {"upload_id": "upl_1", "upload_url": "https://storage.example/u1"}}),
+        Reply(200, {"data": {"verdict": "likely_ai", "ai_score": 0.74, "max_ai_score": 0.9}}),
+    ])
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append(("POST", url, headers, json))
+        return next(replies)
+
+    def fake_put(url, content=None, headers=None, timeout=None):
+        calls.append(("PUT", url, headers, content[:4]))
+        return Reply(200, {})
+    monkeypatch.setattr(httpx, "post", fake_post)
+    monkeypatch.setattr(httpx, "put", fake_put)
+    out = DeepfakeDetectorAI("sk_live_x").check(voice, "audio")
+    assert out["ai"] == 0.74 and out["engine_verdict"] == "likely_ai"
+    assert calls[0][1].endswith("/api/v1/uploads/voice") and calls[0][2]["Authorization"] == "Bearer sk_live_x"
+    assert calls[1] == ("PUT", "https://storage.example/u1", {"Content-Type": "audio/wav"}, b"RIFF")
+    assert calls[2][1].endswith("/api/v1/detect/voice") and calls[2][3] == {"upload_id": "upl_1"}
+
+
+def test_three_engines_per_section_for_the_owner(monkeypatch):
+    for k, v in {"DETECTOR": "sightengine", "SIGHTENGINE_API_USER": "u", "SIGHTENGINE_API_SECRET": "s",
+                 "AIORNOT_API_KEY": "a", "AIORNOT_KINDS": "image,video,audio,text",
+                 "PANGRAM_API_KEY": "p", "PANGRAM_KINDS": "image,video,text", "DFD_API_KEY": "d"}.items():
+        monkeypatch.setenv(k, v)
+    settings.cache_clear()
+    owner = {k: [e.number for e in engines.for_check(k, admin=True)] for k in engines.KINDS}
+    assert owner == {"image": [1, 2, 3], "video": [1, 2, 3], "audio": [2, 4], "text": [2, 3]}
+    visitors = {k: [e.number for e in engines.for_check(k, admin=False)] for k in engines.KINDS}
+    assert visitors == {"image": [1], "video": [1], "audio": [], "text": []}
+
+
+def test_admin_engines_page_lists_every_engine(client):
+    page = client.get("/admin/engines", auth=ADMIN).text
+    for name in ("Engine 2 · AI or Not", "Engine 3 · Pangram", "Engine 4 · DeepfakeDetector.ai"):
+        assert name in page
+    csrf = page.split('name="csrf" value="')[1].split('"')[0]
+    client.post("/admin/engines", auth=ADMIN, data={"csrf": csrf, "pangram_api_key": "pg-1",
+                                                    "pangram_image": "on", "pangram_video": "on",
+                                                    "pangram_daily_limit": "5", "dfd_audio": "on"})
+    s = settings()
+    assert s.pangram_api_key == "pg-1" and s.pangram_kinds == {"image", "video"} and s.pangram_daily_limit == 5
+    assert s.dfd_api_key == "" and s.dfd_kinds == {"audio"}

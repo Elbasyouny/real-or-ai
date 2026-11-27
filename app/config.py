@@ -65,6 +65,21 @@ class Settings:
     aiornot_kinds: frozenset    # what to send it: image, video, audio, text (Free plan: image, text)
     aiornot_daily_limit: int    # max calls per day (protects the credits)
 
+    # Engine 3: Pangram (photos, video, text incl. Arabic). Its terms license
+    # "internal business use", so it runs only for the owner until Pangram agrees in writing.
+    pangram_api_key: str
+    pangram_public: bool
+    pangram_kinds: frozenset
+    pangram_daily_limit: int
+    pangram_image_model: str    # pangram-image-flash-1 ($0.05) or pangram-image-1 ($0.25)
+
+    # Engine 4: DeepfakeDetector.ai (voice). Its terms allow embedding it in a product
+    # for end users if they're told a third-party service does the detection.
+    dfd_api_key: str
+    dfd_public: bool
+    dfd_kinds: frozenset
+    dfd_daily_limit: int
+
     admin_password: str     # password for the /admin page (user name: admin)
     user_id_secret: str     # secret used to turn phone numbers into anonymous IDs
     support_contact: str    # how users can reach a human, e.g. an email address
@@ -121,6 +136,15 @@ def settings() -> Settings:
         aiornot_public=_bool("AIORNOT_PUBLIC", False),
         aiornot_kinds=_kinds("AIORNOT_KINDS", "image,text"),
         aiornot_daily_limit=_int("AIORNOT_DAILY_LIMIT", 20),
+        pangram_api_key=_str("PANGRAM_API_KEY"),
+        pangram_public=_bool("PANGRAM_PUBLIC", False),
+        pangram_kinds=_kinds("PANGRAM_KINDS", "image,text"),
+        pangram_daily_limit=_int("PANGRAM_DAILY_LIMIT", 10),
+        pangram_image_model=_str("PANGRAM_IMAGE_MODEL", "pangram-image-flash-1"),
+        dfd_api_key=_str("DFD_API_KEY"),
+        dfd_public=_bool("DFD_PUBLIC", False),
+        dfd_kinds=_kinds("DFD_KINDS", "audio"),
+        dfd_daily_limit=_int("DFD_DAILY_LIMIT", 20),
         admin_password=_str("ADMIN_PASSWORD"),
         user_id_secret=_str("USER_ID_SECRET"),
         support_contact=_str("SUPPORT_CONTACT", ""),

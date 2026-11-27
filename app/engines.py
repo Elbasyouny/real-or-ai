@@ -12,6 +12,10 @@ logged-in owner's own checks, which counts as our own internal testing.
   Engine 1  Sightengine  photo, video        visitors: yes (its terms allow it)
   Engine 2  AI or Not    photo, video, voice, text
                          visitors: only on its Business plan (AIORNOT_PUBLIC=1)
+  Engine 3  Pangram      photo, video, text (Arabic too)
+                         visitors: only with Pangram's written OK (license is "internal business use")
+  Engine 4  DeepfakeDetector.ai   voice
+                         visitors: its terms allow it if we say a third-party service does the check
 """
 from dataclasses import dataclass
 from functools import lru_cache
@@ -19,7 +23,8 @@ from pathlib import Path
 
 from . import db
 from .config import settings
-from .detector import AiOrNotDetector, FakeDetector, SightengineDetector
+from .detector import (AiOrNotDetector, DeepfakeDetectorAI, FakeDetector, PangramDetector,
+                       SightengineDetector)
 
 KINDS = ("image", "video", "audio", "text")
 
@@ -76,6 +81,24 @@ def _aiornot(key: str) -> AiOrNotDetector:
     return AiOrNotDetector(key)
 
 
+# Engines 2-4 work the same way: one API key, on/off for visitors, which kinds, a daily cap.
+# (env prefix, vendor, number, kinds it can do, how to make the client, where to get a key)
+KEYED = [
+    ("aiornot", "AI or Not", 2, ("image", "video", "audio", "text"),
+     lambda s: _aiornot(s.aiornot_api_key),
+     "aiornot.com → Dashboard → API", "Free and Pro: your own use only. Business ($100/mo) allows visitors."),
+    ("pangram", "Pangram", 3, ("image", "video", "text"),
+     lambda s: PangramDetector(s.pangram_api_key, s.pangram_image_model),
+     "pangram.com → Developers → buy API credits ($5+) → API key",
+     "License is internal use: visitors only after Pangram agrees in writing. "
+     "Prices: photo $0.05, text $0.05 per 100 words, video $0.05 per second (we send 30 s max)."),
+    ("dfd", "DeepfakeDetector.ai", 4, ("audio",),
+     lambda s: DeepfakeDetectorAI(s.dfd_api_key),
+     "deepfakedetector.ai → Starter plan ($49/mo, includes the API) → API key",
+     "Terms allow showing results to visitors if we say a third-party service does the check (we do)."),
+]
+
+
 def all_engines() -> list[Engine]:
     """Every engine that has its API key set, Engine 1 first."""
     s = settings()
@@ -86,9 +109,11 @@ def all_engines() -> list[Engine]:
         out.append(Engine("sightengine", "Sightengine", 1, frozenset({"image", "video"}),
                           s.sightengine_public,
                           _sightengine(s.sightengine_api_user, s.sightengine_api_secret)))
-    if s.aiornot_api_key:
-        out.append(Engine("aiornot", "AI or Not", 2, s.aiornot_kinds, s.aiornot_public,
-                          _aiornot(s.aiornot_api_key), daily_limit=s.aiornot_daily_limit))
+    for prefix, vendor, number, supports, make, _how, _note in KEYED:
+        if getattr(s, f"{prefix}_api_key"):
+            kinds = frozenset(getattr(s, f"{prefix}_kinds")) & frozenset(supports)
+            out.append(Engine(prefix, vendor, number, kinds, getattr(s, f"{prefix}_public"),
+                              make(s), daily_limit=getattr(s, f"{prefix}_daily_limit")))
     return out
 
 

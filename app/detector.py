@@ -370,3 +370,148 @@ def get_detector():
     if s.detector == "fake":
         return FakeDetector()
     return SightengineDetector(s.sightengine_api_user, s.sightengine_api_secret)
+
+
+# ---------- Pangram (Engine 3): photos, video, text ----------
+
+PANGRAM_TEXT = "https://text.external-api.pangram.com"
+PANGRAM_IMAGE = "https://image.external-api.pangram.com"
+PANGRAM_VIDEO = "https://video.external-api.pangram.com"
+
+# Pangram's image labels -> a 0..1 score, used when it gives a label but no number
+PANGRAM_LABELS = {"AI Detected": 0.99, "Likely AI": 0.85, "Partially AI": 0.7, "Unsure": 0.5,
+                  "Likely No AI": 0.15, "No AI": 0.01}
+
+
+def _raise_for(resp, who: str) -> None:
+    if resp.status_code == 402:  # no credits left
+        raise DetectorError(f"{who} 402: out of credits", code="quota")
+    if resp.status_code == 429:
+        raise DetectorError(f"{who} 429: too many requests", code="quota")
+    if resp.status_code >= 400:
+        raise DetectorError(f"{who} {resp.status_code}: {resp.text[:200]}")
+
+
+class PangramDetector:
+    """
+    https://docs.pangram.com - every check is a task: submit, then poll until done.
+    Text: fraction of the text that is AI. Photo: ai_likelihood. Video: fraction of
+    the video's duration that is AI. Only successful tasks are billed.
+    """
+    POLL_GAP = 1.5
+    TIMEOUT = 150
+
+    def __init__(self, api_key: str, image_model: str = "pangram-image-flash-1"):
+        if not api_key:
+            raise DetectorError("PANGRAM_API_KEY is not set")
+        self.headers = {"x-api-key": api_key}
+        self.image_model = image_model
+
+    def _submit(self, url: str, **kw) -> str:
+        try:
+            resp = httpx.post(url, headers=self.headers, timeout=120, **kw)
+        except httpx.HTTPError as exc:
+            raise DetectorError(f"Pangram network error: {exc}") from exc
+        _raise_for(resp, "Pangram")
+        task = resp.json().get("task_id")
+        if not task:
+            raise DetectorError("Pangram: no task id in the reply")
+        return task
+
+    def _poll(self, url: str) -> dict:
+        deadline = time.monotonic() + self.TIMEOUT
+        while True:
+            try:
+                resp = httpx.get(url, headers=self.headers, timeout=30)
+            except httpx.HTTPError as exc:
+                raise DetectorError(f"Pangram network error: {exc}") from exc
+            _raise_for(resp, "Pangram")
+            j = resp.json()
+            stage = j.get("stage")
+            if stage == "STAGE_SUCCESS":
+                return j
+            if stage == "STAGE_FAILED":
+                raise DetectorError(f"Pangram failed: {j.get('headline') or j.get('error')}")
+            if time.monotonic() > deadline:
+                raise DetectorError("Pangram: timed out waiting for the result")
+            time.sleep(self.POLL_GAP)
+
+    def check(self, path: Path, kind: str, progress=None) -> dict:
+        if progress:
+            progress(1, 1)
+        if kind == "text":
+            task = self._submit(f"{PANGRAM_TEXT}/task",
+                                json={"text": path.read_text(encoding="utf-8"), "model": "pangram-4"})
+            j = self._poll(f"{PANGRAM_TEXT}/task/{task}")
+            ai = float(j.get("fraction_ai") or 0) + 0.5 * float(j.get("fraction_ai_assisted") or 0)
+            return {"ai": min(1.0, ai), "deepfake": None, "engine_verdict": j.get("prediction_short")}
+        if kind == "image":
+            import base64
+            with tempfile.TemporaryDirectory() as tmp:
+                img = shrink_if_needed(path, Path(tmp), limit_mb=30)
+                b64 = base64.b64encode(img.read_bytes()).decode()
+            task = self._submit(f"{PANGRAM_IMAGE}/v1/tasks", json={"image_b64": b64, "model": self.image_model})
+            j = self._poll(f"{PANGRAM_IMAGE}/v1/tasks/{task}")
+            ai = j.get("ai_likelihood")
+            if ai is None:
+                ai = PANGRAM_LABELS.get(j.get("prediction"))
+            if ai is None:
+                raise DetectorError(f"Pangram: no image score ({j.get('prediction')})")
+            return {"ai": float(ai), "deepfake": None, "engine_verdict": j.get("prediction"),
+                    "source": j.get("detection_source")}
+        if kind == "video":
+            with tempfile.TemporaryDirectory() as tmp:
+                clip = trim_video(path, Path(tmp), settings().video_api_seconds)
+                if clip.suffix.lower() not in (".mp4", ".mov", ".webm"):
+                    raise DetectorError("Pangram only takes MP4, MOV or WebM videos")
+                with clip.open("rb") as f:
+                    task = self._submit(f"{PANGRAM_VIDEO}/v1/video/tasks", files={"file": (clip.name, f)})
+            j = self._poll(f"{PANGRAM_VIDEO}/v1/video/tasks/{task}")
+            ai = float(j.get("fraction_ai") or 0) + 0.5 * float(j.get("fraction_mixed") or 0)
+            return {"ai": min(1.0, ai), "deepfake": None, "engine_verdict": j.get("prediction_short")}
+        raise DetectorError(f"Pangram can't check {kind}")
+
+
+# ---------- DeepfakeDetector.ai (Engine 4): voice ----------
+
+DFD_URL = "https://app.deepfakedetector.ai"
+
+
+class DeepfakeDetectorAI:
+    """
+    https://deepfakedetector.ai/ai-voice-detector-api - voice only, 3 steps:
+    get an upload link, upload the audio there, then ask for the verdict.
+    """
+
+    def __init__(self, api_key: str):
+        if not api_key:
+            raise DetectorError("DFD_API_KEY is not set")
+        self.headers = {"Authorization": f"Bearer {api_key}"}
+
+    def check(self, path: Path, kind: str, progress=None) -> dict:
+        if kind != "audio":
+            raise DetectorError(f"DeepfakeDetector.ai can't check {kind}")
+        if progress:
+            progress(1, 1)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                wav = audio_for_api(path, Path(tmp), settings().audio_seconds)
+                r = httpx.post(f"{DFD_URL}/api/v1/uploads/voice", headers=self.headers, timeout=30)
+                _raise_for(r, "DeepfakeDetector.ai")
+                up = r.json().get("data") or r.json()
+                if not up.get("upload_url") or not up.get("upload_id"):
+                    raise DetectorError("DeepfakeDetector.ai: no upload link in the reply")
+                put = httpx.put(up["upload_url"], content=wav.read_bytes(),
+                                headers={"Content-Type": "audio/wav"}, timeout=120)
+                if put.status_code >= 400:
+                    raise DetectorError(f"DeepfakeDetector.ai upload failed: {put.status_code}")
+            r = httpx.post(f"{DFD_URL}/api/v1/detect/voice", headers=self.headers,
+                           json={"upload_id": up["upload_id"]}, timeout=120)
+        except httpx.HTTPError as exc:
+            raise DetectorError(f"DeepfakeDetector.ai network error: {exc}") from exc
+        _raise_for(r, "DeepfakeDetector.ai")
+        d = r.json().get("data") or {}
+        if d.get("ai_score") is None:
+            raise DetectorError("DeepfakeDetector.ai: no score in the reply")
+        return {"ai": float(d["ai_score"]), "deepfake": None, "engine_verdict": d.get("verdict"),
+                "max_segment": d.get("max_ai_score")}
