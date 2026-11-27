@@ -54,6 +54,11 @@ class Settings:
 
     daily_check_limit: int  # budget guard: max checks per day (Kuwait time)
     per_user_daily_limit: int   # max checks per visitor per day
+    free_checks: int            # free checks each new visitor gets (in total)
+    pack_price: str             # shown on the "Get more checks" page, e.g. "2"
+    pack_checks: int
+    sub_price: str
+    sub_checks: int
     plan_ops_per_day: int       # detector plan allowance (Sightengine free: 500/day)
     plan_ops_per_month: int     # detector plan allowance (Sightengine free: 2,000/month)
     review_hours: int       # how long media is kept for manual review, then deleted
@@ -94,6 +99,11 @@ def settings() -> Settings:
         operator_name=_str("OPERATOR_NAME", ""),
         daily_check_limit=_int("DAILY_CHECK_LIMIT", 150),
         per_user_daily_limit=_int("PER_USER_DAILY_LIMIT", 5),
+        free_checks=_int("FREE_CHECKS", 3),
+        pack_price=_str("PACK_PRICE_KD", "2"),
+        pack_checks=_int("PACK_CHECKS", 25),
+        sub_price=_str("SUB_PRICE_KD", "2"),
+        sub_checks=_int("SUB_CHECKS", 40),
         plan_ops_per_day=_int("PLAN_OPS_PER_DAY", 500),
         plan_ops_per_month=_int("PLAN_OPS_PER_MONTH", 2000),
         review_hours=_int("REVIEW_HOURS", 24),

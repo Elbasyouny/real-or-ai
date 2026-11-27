@@ -13,12 +13,28 @@
 <h2>Admin · checks</h2>
 <p><a href="/admin/stats">📊 Daily stats &amp; repeat users</a> · <a href="/admin/export.csv">⬇️ Download CSV</a> · <a href="/admin/logout">Log out</a></p>
 <div class="card">
+  <strong>💰 Would people pay? (no one is charged)</strong>
+  <table class="kv" style="margin-top:8px">
+    <tr><td class="muted">Used all free checks</td><td><b>{{ interest['out_of_free'] }}</b> people</td></tr>
+    <tr><td class="muted">Said "I want this"</td><td><b>{{ interest['people'] }}</b> people · pack {{ interest['pack'] }} · monthly {{ interest['monthly'] }}</td></tr>
+    <tr><td class="muted">Left an email</td><td>{{ interest['emails'] }}</td></tr>
+  </table>
+  {% if interest['rows'] %}
+  <ul class="list" style="margin-top:8px">
+    {% for i in interest['rows'][:30] %}
+    <li class="muted">{{ i['created_at'][:16].replace('T',' ') }} · {{ i['plan'] }} · price feels: {{ i['price_feel'] or '–' }} · {{ i['email'] or 'no email' }} · user {{ i['user_id'][:8] }}…</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
+
+<div class="card">
   <strong>Detector plan usage (Sightengine operations)</strong>
   <table class="kv" style="margin-top:8px">
     <tr><td class="muted">Today</td><td><b>{{ usage['used_day'] }}</b> / {{ usage['per_day'] }}</td></tr>
     <tr><td class="muted">This month</td><td><b>{{ usage['used_month'] }}</b> / {{ usage['per_month'] }}</td></tr>
     <tr><td class="muted">Left now</td><td><b>{{ usage['left'] }}</b> operations ≈ {{ usage['photos_left'] }} photos or {{ usage['videos_left'] }} videos</td></tr>
-    <tr><td class="muted">Checks today</td><td>{{ today }} / {{ limit }} (site limit) · {{ per_user }} per person</td></tr>
+    <tr><td class="muted">Checks today</td><td>{{ today }} / {{ limit }} (site limit) · {{ free_checks }} free per person</td></tr>
   </table>
   {% if per_user_rows %}<p class="muted" style="margin-bottom:0">Per person today: {% for u in per_user_rows %}{{ u['user'] }}… {{ u['checks'] }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
   <p class="muted" style="margin-bottom:0">Photo = 10 operations, video = 30. Exact figures: your Sightengine dashboard. Media is deleted automatically after the review window.</p>

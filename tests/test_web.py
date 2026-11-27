@@ -365,21 +365,58 @@ def test_quota_used_up_says_try_tomorrow(client, jpeg, monkeypatch):
     assert "free checking capacity is used up" in page and "Unclear" in page
 
 
-def test_per_person_limit_and_remaining(client, jpeg, monkeypatch):
-    monkeypatch.setenv("PER_USER_DAILY_LIMIT", "2")
-    settings.cache_clear()
+def test_three_free_checks_then_pricing(client, jpeg, monkeypatch):
     set_scores(monkeypatch, 0.02, 0.01)
-    assert "You have 2 of 2 checks left today" in client.get("/?lang=en").text
-    assert upload(client, jpeg, "image/jpeg").status_code == 303
-    assert "You have 1 of 2 checks left today" in client.get("/?lang=en").text
-    upload(client, jpeg, "image/jpeg")
+    assert "3 of 3 free checks left" in client.get("/?lang=en").text
+    for left in (2, 1, 0):
+        assert upload(client, jpeg, "image/jpeg").status_code == 303
+        if left:
+            assert f"{left} of 3 free checks left" in client.get("/?lang=en").text
+    home = client.get("/?lang=en").text
+    assert "used your 3 free checks" in home and 'href="/pricing"' in home and 'id="go"' not in home
+    # A 4th upload is refused and sent to the pricing page (no check is run)
     r = upload(client, jpeg, "image/jpeg")
-    assert r.status_code == 400 and "your daily limit" in r.text and "0 of 2" in r.text
-    # A different person still has their own allowance
+    assert r.status_code == 303 and r.headers["location"].startswith("/pricing")
+    assert db.totals()["checks"] == 4 and db.user_checks_total(db.recent_requests()[0]["user_id"]) == 3
+    # A different person still gets their own 3
     other = TestClient(app)
     other.post("/accept", data={"agree": "1"})
-    assert "You have 2 of 2 checks left today" in other.get("/?lang=en").text
+    assert "3 of 3 free checks left" in other.get("/?lang=en").text
 
+
+def test_failed_checks_dont_use_up_free_checks(client, jpeg, monkeypatch):
+    class Broken:
+        def check(self, path, kind, progress=None):
+            raise RuntimeError("down")
+    monkeypatch.setattr("app.worker.get_detector", lambda: Broken())
+    upload(client, jpeg, "image/jpeg")
+    assert "3 of 3 free checks left" in client.get("/?lang=en").text
+
+
+def test_owner_has_no_limit(client, jpeg, monkeypatch):
+    set_scores(monkeypatch, 0.02, 0.01)
+    client.post("/admin/login", data={"password": "test-admin-pw"})
+    for _ in range(5):
+        assert upload(client, jpeg, "image/jpeg").headers["location"].startswith("/r/")
+    assert "Owner mode: no limit" in client.get("/?lang=en").text
+
+
+def test_pricing_interest_is_recorded_without_charging(client):
+    page = client.get("/pricing?lang=en").text
+    assert "2 KD / month" in page and "25 checks" in page and "won't be charged" in page
+    assert "card details" in page
+    ar = client.get("/pricing?lang=ar").text
+    assert "د.ك" in ar and "لن يتم خصم" in ar
+    r = client.post("/pricing/interest", follow_redirects=False,
+                    data={"plan": "monthly", "price_feel": "fair", "email": "friend@example.com", "lang": "en"})
+    assert r.status_code == 303 and "thanks=1" in r.headers["location"]
+    assert "nobody has been charged" in client.get(r.headers["location"]).text
+    client.post("/pricing/interest", data={"plan": "pack", "email": "not an email"})
+    assert client.post("/pricing/interest", data={"plan": "free-money"}).status_code == 400
+    summary = db.interest_summary()
+    assert (summary["people"], summary["monthly"], summary["pack"], summary["emails"]) == (1, 1, 1, 1)
+    admin_page = client.get("/admin", auth=ADMIN).text
+    assert "Would people pay?" in admin_page and "friend@example.com" in admin_page
 
 def test_detector_plan_budget_is_enforced(client, jpeg, monkeypatch):
     monkeypatch.setenv("DETECTOR", "sightengine")

@@ -156,8 +156,21 @@ def budget_allows(kind: str) -> bool:
     return budget()["left"] >= cost_of(kind)
 
 
-def user_left(uid: str) -> int:
-    return max(0, settings().per_user_daily_limit - db.user_checks_today(uid))
+def free_left(uid: str) -> int:
+    """Free checks this visitor has left (they get FREE_CHECKS in total)."""
+    return max(0, settings().free_checks - db.user_checks_total(uid))
+
+
+def is_admin(request: Request) -> bool:
+    """The logged-in owner has no per-person limit (the plan budget still applies)."""
+    cookie = request.cookies.get(ADMIN_COOKIE, "")
+    return bool(settings().admin_password and cookie
+                and secrets.compare_digest(cookie, admin_session_value()))
+
+
+def quota_ctx(request: Request, uid: str) -> dict:
+    admin_user = is_admin(request)
+    return {"left": free_left(uid), "free_total": settings().free_checks, "is_admin": admin_user}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -167,7 +180,7 @@ def index(request: Request):
     if not has_accepted(request):
         return render(request, "accept.html", lang, uid, new)
     return render(request, "index.html", lang, uid, new, recent=db.user_recent(uid),
-                  left=user_left(uid), per_user=settings().per_user_daily_limit)
+                  **quota_ctx(request, uid))
 
 
 @app.post("/accept")
@@ -199,7 +212,7 @@ async def check(request: Request, background: BackgroundTasks,
     def error(key: str, **kw):
         return render(request, "index.html", lang, uid, new, status_code=400,
                       error=texts.ui(key, lang, **kw), recent=db.user_recent(uid),
-                      left=user_left(uid), per_user=s.per_user_daily_limit)
+                      **quota_ctx(request, uid))
 
     if not file or not file.filename:
         return error("need_file")
@@ -208,9 +221,9 @@ async def check(request: Request, background: BackgroundTasks,
     if kind is None:
         db.add_request(uid, "unsupported", "unsupported")
         return error("unsupported")
-    if db.user_checks_today(uid) >= s.per_user_daily_limit:
+    if not is_admin(request) and free_left(uid) <= 0:
         db.add_request(uid, kind, "limited")
-        return error("user_limit")
+        return RedirectResponse(f"/pricing?lang={lang}", status_code=303)
     if db.checks_today() >= s.daily_check_limit or not budget_allows(kind):
         db.add_request(uid, kind, "limited")
         return error("limit")
@@ -345,6 +358,35 @@ def delete_my_file(token: str, lang: str = Form("en")):
     worker.delete_media(row["id"])
     return RedirectResponse(f"/r/{token}?lang={lang if lang in ('ar', 'en') else 'en'}&deleted=1",
                             status_code=303)
+
+
+# ---------- "Get more checks" (measures who would pay; nobody is charged yet) ----------
+
+@app.get("/pricing", response_class=HTMLResponse)
+def pricing(request: Request):
+    lang = get_lang(request)
+    uid, new = get_uid(request)
+    s = settings()
+    return render(request, "pricing.html", lang, uid, new, s=s,
+                  thanks=request.query_params.get("thanks") == "1", **quota_ctx(request, uid))
+
+
+@app.post("/pricing/interest")
+def pricing_interest(request: Request, plan: str = Form(""), price_feel: str = Form(""),
+                     email: str = Form(""), lang: str = Form("en")):
+    lang = lang if lang in ("ar", "en") else "en"
+    uid, new = get_uid(request)
+    if plan not in ("pack", "monthly"):
+        raise HTTPException(400, "Unknown plan")
+    email = email.strip()[:200]
+    if email and ("@" not in email or " " in email):
+        email = ""  # ignore anything that isn't an email address
+    db.add_interest(uid, plan, price_feel if price_feel in ("too_high", "fair", "cheap") else None,
+                    email or None)
+    resp = RedirectResponse(f"/pricing?lang={lang}&thanks=1", status_code=303)
+    if new:
+        resp.set_cookie("uid", uid, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
+    return resp
 
 
 @app.get("/privacy", response_class=HTMLResponse)
@@ -500,9 +542,9 @@ def csrf_token() -> str:
 def admin_home(request: Request):
     return render(request, "admin.html", "en", rows=db.recent_requests(100),
                   today=db.checks_today(), limit=settings().daily_check_limit,
-                  usage=budget(), per_user_rows=db.per_user_today(),
+                  usage=budget(), per_user_rows=db.per_user_today(), interest=db.interest_summary(),
                   meta_text=lambda m: meta_check.short_text(json.loads(m)),
-                  per_user=settings().per_user_daily_limit,
+                  free_checks=settings().free_checks,
                   csrf=csrf_token(), verdicts=texts.VERDICTS)
 
 

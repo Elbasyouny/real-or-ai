@@ -56,6 +56,16 @@ CREATE TABLE IF NOT EXISTS reviews (
     media_type  TEXT,
     expires_at  TEXT NOT NULL
 );
+-- people who said they'd pay (the "Get more checks" page). Nobody is charged.
+CREATE TABLE IF NOT EXISTS interest (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at  TEXT NOT NULL,
+    day         TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    plan        TEXT NOT NULL,       -- pack / monthly
+    price_feel  TEXT,                -- too_high / fair / cheap (optional)
+    email       TEXT                 -- optional, only to tell them when paid plans launch
+);
 -- every detector API call and the "operations" it cost (the plan's unit of usage)
 CREATE TABLE IF NOT EXISTS api_usage (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,6 +182,36 @@ def checks_today() -> int:
             "AND status != 'limited'",
             (kuwait_day(),),
         ).fetchone()[0]
+
+
+def user_checks_total(user_id: str) -> int:
+    """Checks that used up a free check (refused or failed attempts don't count)."""
+    with connect() as c:
+        return c.execute(
+            "SELECT COUNT(*) FROM requests WHERE user_id=? AND kind IN ('image','video') "
+            "AND status IN ('processing','done')", (user_id,)).fetchone()[0]
+
+
+def add_interest(user_id: str, plan: str, price_feel: str | None, email: str | None) -> None:
+    now = now_utc()
+    with connect() as c:
+        c.execute("INSERT INTO interest(created_at, day, user_id, plan, price_feel, email) "
+                  "VALUES (?,?,?,?,?,?)",
+                  (now.isoformat(), kuwait_day(now), user_id, plan, price_feel, email))
+
+
+def interest_summary():
+    with connect() as c:
+        rows = c.execute("SELECT * FROM interest ORDER BY id DESC").fetchall()
+        people = c.execute("SELECT COUNT(DISTINCT user_id) FROM interest").fetchone()[0]
+        out_of_free = c.execute(
+            "SELECT COUNT(*) FROM (SELECT user_id FROM requests WHERE kind IN ('image','video') "
+            "AND status IN ('processing','done') GROUP BY user_id HAVING COUNT(*) >= ?)",
+            (settings().free_checks,)).fetchone()[0]
+    return {"rows": rows, "people": people, "out_of_free": out_of_free,
+            "pack": sum(r["plan"] == "pack" for r in rows),
+            "monthly": sum(r["plan"] == "monthly" for r in rows),
+            "emails": sum(bool(r["email"]) for r in rows)}
 
 
 def user_checks_today(user_id: str) -> int:

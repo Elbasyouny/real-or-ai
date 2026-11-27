@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block style %}
+  .plans { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:520px) { .plans { grid-template-columns:1fr; } }
+  .plan { margin:0; display:flex; flex-direction:column; gap:8px; }
+  .plan .price { font-size:28px; font-weight:800; }
+  .plan.pop { border-color:rgba(124,92,255,.7); box-shadow:0 18px 50px -24px rgba(124,92,255,.7); }
+  .feel { display:flex; gap:8px; flex-wrap:wrap; }
+  .feel label { display:flex; align-items:center; gap:6px; background:var(--card2); border:1px solid var(--line);
+    border-radius:999px; padding:6px 12px; font-size:14px; cursor:pointer; }
+  .feel input { accent-color:var(--accent); }
+  input.email { width:100%; padding:11px; border-radius:12px; border:1px solid var(--line); background:var(--bg2); font-size:15px; }
+{% endblock %}
+{% block content %}
+<section style="text-align:center;padding:18px 0 6px">
+  <h1 style="margin:0 0 8px">⭐ {{ t('get_more') }}</h1>
+  {% if not is_admin and left == 0 %}<p class="muted" style="margin:0 0 6px">{{ t('free_used', total=free_total) }}</p>{% endif %}
+  <p class="muted" style="margin:0">{{ t('pricing_sub')|safe }}</p>
+</section>
+
+{% if thanks %}<div class="card" style="border-color:rgba(47,211,160,.55)"><p style="margin:0">{{ t('interest_thanks') }}</p></div>{% endif %}
+
+<form method="post" action="/pricing/interest" class="card">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  <div class="plans">
+    <div class="card plan">
+      <strong>{{ t('plan_pack') }}</strong>
+      <span class="price">{{ t('plan_pack_price', price=s.pack_price) }}</span>
+      <span class="muted">{{ t('plan_pack_desc', n=s.pack_checks) }}</span>
+      <button class="btn" type="submit" name="plan" value="pack">{{ t('want_btn') }}</button>
+    </div>
+    <div class="card plan pop">
+      <strong>{{ t('plan_sub') }}</strong>
+      <span class="price">{{ t('plan_sub_price', price=s.sub_price) }}</span>
+      <span class="muted">{{ t('plan_sub_desc', n=s.sub_checks) }}</span>
+      <button class="btn" type="submit" name="plan" value="monthly">{{ t('want_btn') }}</button>
+    </div>
+  </div>
+  <p style="margin:16px 0 6px">{{ t('price_feel') }}</p>
+  <div class="feel">
+    <label><input type="radio" name="price_feel" value="too_high"> {{ t('pf_too_high') }}</label>
+    <label><input type="radio" name="price_feel" value="fair"> {{ t('pf_fair') }}</label>
+    <label><input type="radio" name="price_feel" value="cheap"> {{ t('pf_cheap') }}</label>
+  </div>
+  <p style="margin:16px 0 6px">{{ t('email_label') }}</p>
+  <input class="email" type="email" name="email" autocomplete="email" placeholder="name@example.com">
+  <p class="muted" style="margin-bottom:0">{{ t('no_charge') }}</p>
+</form>
+<p style="text-align:center"><a href="/">{{ t('back_home') }}</a></p>
+{% endblock %}

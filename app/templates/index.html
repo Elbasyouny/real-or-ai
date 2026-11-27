@@ -75,10 +75,16 @@
   <div class="error" id="cerr" style="display:none;margin-top:12px"></div>
   <div class="bar" id="bar"><i id="barfill"></i></div>
   <p class="muted" style="margin:12px 0">{{ t('upload_note') }} <a href="/terms">{{ t('terms') }}</a> · <a href="/privacy">{{ t('privacy') }}</a></p>
-  <button class="btn wide" id="go" type="submit" {{ 'disabled' if left == 0 }}>🔍 {{ t('submit') }}</button>
+  {% if left > 0 or is_admin %}
+  <button class="btn wide" id="go" type="submit">🔍 {{ t('submit') }}</button>
   <p class="muted" style="text-align:center;margin:10px 0 0">
-    <span class="quota">{% for i in range(per_user) %}<i class="{{ 'on' if i < left }}"></i>{% endfor %}</span>
-    {{ t('checks_left', left=left, total=per_user) }}</p>
+    {% if is_admin %}👑 {{ t('admin_unlimited') }}{% else %}
+    <span class="quota">{% for i in range(free_total) %}<i class="{{ 'on' if i < left }}"></i>{% endfor %}</span>
+    {{ t('free_left', left=left, total=free_total) }}{% endif %}</p>
+  {% else %}
+  <p style="text-align:center;margin:4px 0 12px"><strong>{{ t('free_used', total=free_total) }}</strong></p>
+  <a class="btn wide" href="/pricing">⭐ {{ t('get_more') }}</a>
+  {% endif %}
 </form>
 
 <div class="trust">
