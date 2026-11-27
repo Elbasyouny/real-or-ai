@@ -174,3 +174,36 @@ def test_sightengine_retries_when_throttled_then_reports_errors(jpeg, monkeypatc
 def test_sightengine_needs_keys():
     with pytest.raises(DetectorError):
         SightengineDetector("", "")
+
+
+def test_animated_gif_checks_only_three_frames(tmp_path, monkeypatch):
+    """A 16-frame GIF must cost 3 calls (30 operations), not 16 (160)."""
+    from PIL import Image
+    frames = [Image.new("RGB", (80, 60), (i * 15, 100, 200 - i * 10)) for i in range(16)]
+    gif = tmp_path / "anim.gif"
+    frames[0].save(gif, save_all=True, append_images=frames[1:], duration=80, loop=0)
+    calls = []
+
+    def fake_post(url, data, files, timeout):
+        name, f = files["media"]
+        calls.append(name)
+        return FakeResponse(200, {"status": "success", "request": {"operations": 10},
+                                  "type": {"ai_generated": 0.9 if len(calls) == 2 else 0.1, "deepfake": 0.0}})
+    monkeypatch.setattr(httpx, "post", fake_post)
+    det = SightengineDetector("u", "s")
+    det.MIN_GAP = 0
+    out = det.check(gif, "image")
+    assert len(calls) == 3 and all(n.endswith(".jpg") for n in calls)
+    assert out["frames"] == 3 and out["ai"] == 0.9
+
+
+def test_still_gif_is_one_call(tmp_path, monkeypatch):
+    from PIL import Image
+    gif = tmp_path / "still.gif"
+    Image.new("RGB", (80, 60)).save(gif)
+    calls = []
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: calls.append(1) or FakeResponse(
+        200, {"status": "success", "type": {"ai_generated": 0.1, "deepfake": 0.0}}))
+    det = SightengineDetector("u", "s")
+    det.MIN_GAP = 0
+    assert det.check(gif, "image")["frames"] == 1 and len(calls) == 1

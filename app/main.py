@@ -224,7 +224,9 @@ async def check(request: Request, background: BackgroundTasks,
     if not is_admin(request) and free_left(uid) <= 0:
         db.add_request(uid, kind, "limited")
         return RedirectResponse(f"/pricing?lang={lang}", status_code=303)
-    if db.checks_today() >= s.daily_check_limit or not budget_allows(kind):
+    # Animated GIF/WebP are checked on several frames, so budget them like a video
+    cost_kind = "video" if ext in (".gif", ".webp") else kind
+    if db.checks_today() >= s.daily_check_limit or not budget_allows(cost_kind):
         db.add_request(uid, kind, "limited")
         return error("limit")
 

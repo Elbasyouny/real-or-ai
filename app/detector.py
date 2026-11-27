@@ -89,6 +89,27 @@ def shrink_if_needed(path: Path, tmp_dir: Path) -> Path:
     return out
 
 
+def animated_frames(path: Path, out_dir: Path, count: int) -> list[Path] | None:
+    """
+    For animated GIF / WebP: save `count` evenly spaced frames as JPEGs.
+    Sightengine checks EVERY frame of an animated image (a 16-frame GIF costs
+    160 operations), so we send a few frames ourselves instead. None = not animated.
+    """
+    from PIL import Image
+    with Image.open(path) as im:
+        n = getattr(im, "n_frames", 1)
+        if n <= 1:
+            return None
+        picks = sorted({min(n - 1, int(n * (i + 0.5) / count)) for i in range(count)})
+        frames = []
+        for k, i in enumerate(picks):
+            im.seek(i)
+            out = out_dir / f"anim{k}.jpg"
+            im.convert("RGB").save(out, "JPEG", quality=92)
+            frames.append(out)
+    return frames
+
+
 # ---------- Sightengine ----------
 
 class SightengineDetector:
@@ -156,12 +177,14 @@ class SightengineDetector:
         MEDIAN deepfake score (one borderline frame shouldn't decide - a real
         face swap shows on most frames).
         """
-        if kind == "image":
-            with tempfile.TemporaryDirectory() as tmp:
-                r = self._call(shrink_if_needed(path, Path(tmp)))
-            return {"ai": r["ai"], "deepfake": r["deepfake"], "frames": 1}
         with tempfile.TemporaryDirectory() as tmp:
-            frames = extract_frames(path, Path(tmp), settings().video_frames)
+            if kind == "image":
+                frames = animated_frames(path, Path(tmp), settings().video_frames)
+                if frames is None:  # a normal photo: one call
+                    r = self._call(shrink_if_needed(path, Path(tmp)))
+                    return {"ai": r["ai"], "deepfake": r["deepfake"], "frames": 1}
+            else:
+                frames = extract_frames(path, Path(tmp), settings().video_frames)
             results = []
             for i, f in enumerate(frames, 1):
                 if progress:
