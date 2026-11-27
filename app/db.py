@@ -84,10 +84,21 @@ def connect():
         conn.close()
 
 
+# Columns added after the first version. init() adds them to an existing database.
+NEW_COLUMNS = {
+    "requests": {"confidence": "TEXT", "frame_scores": "TEXT"},
+}
+
+
 def init() -> None:
     with connect() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        for table, cols in NEW_COLUMNS.items():
+            have = {row["name"] for row in c.execute(f"PRAGMA table_info({table})")}
+            for name, sql_type in cols.items():
+                if name not in have:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
 
 
 def anonymous_id(phone: str) -> str:

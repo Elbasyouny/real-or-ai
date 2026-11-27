@@ -6,6 +6,7 @@ Runs ONE check from start to finish, in the background:
   4. keep the file for manual review (deleted later by `purge_expired`),
      or delete it right away if REVIEW_HOURS is 0
 """
+import json
 import logging
 from pathlib import Path
 
@@ -26,12 +27,14 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None) ->
         error = str(exc)[:300]
         log.warning("Detector failed for request %s: %s", request_id, error)
 
-    verdict, reason = decide(c2, scores)
+    verdict, reason, confidence = decide(c2, scores)
     db.update_request(
         request_id,
         status="done" if (scores or reason == "ai_c2pa") else "failed",
         verdict=verdict,
         reason=reason,
+        confidence=confidence,
+        frame_scores=json.dumps(scores.get("frame_scores")) if scores and scores.get("frame_scores") else None,
         ai_score=scores["ai"] if scores else None,
         deepfake_score=scores["deepfake"] if scores else None,
         c2pa=c2pa_check.short_text(c2),
@@ -45,12 +48,43 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None) ->
         path.unlink(missing_ok=True)
 
 
+def search_image_path(media: Path) -> Path:
+    """Where we keep the still image used for 'Search for the original'."""
+    return media.with_name(media.stem + "_search.jpg")
+
+
+def make_search_image(media: Path, kind: str) -> Path:
+    """
+    A JPEG to hand to Google Lens / Bing: a copy of the photo, or the middle
+    frame of the video. Made on first use, deleted with the media.
+    """
+    out = search_image_path(media)
+    if out.exists():
+        return out
+    from PIL import Image
+    if kind == "video":
+        from .detector import extract_frames
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            frame = extract_frames(media, Path(tmp), 1)[0]
+            with Image.open(frame) as im:
+                im.convert("RGB").save(out, "JPEG", quality=90)
+    else:
+        with Image.open(media) as im:
+            im = im.convert("RGB")
+            im.thumbnail((2000, 2000))
+            im.save(out, "JPEG", quality=90)
+    return out
+
+
 def purge_expired() -> int:
     """Delete media (and phone numbers) whose review time is over. Returns count."""
     rows = db.pop_expired_reviews()
     for r in rows:
         if r["media_path"]:
-            Path(r["media_path"]).unlink(missing_ok=True)
+            p = Path(r["media_path"])
+            p.unlink(missing_ok=True)
+            search_image_path(p).unlink(missing_ok=True)
     # Safety net: remove any stray file older than the review window
     import time
     limit = time.time() - max(settings().review_hours, 1) * 3600

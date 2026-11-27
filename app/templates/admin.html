@@ -36,7 +36,9 @@
         {% if r['verdict'] %}
         <tr><td class="muted">Auto</td><td class="v-{{ r['verdict'] }}"><b>{{ verdicts[r['verdict']]['en'] }}</b> ({{ r['reason'] }})</td></tr>
         <tr><td class="muted">Scores</td><td>AI-generated {{ '%.2f'|format(r['ai_score']) if r['ai_score'] is not none else '–' }}
-            · deepfake {{ '%.2f'|format(r['deepfake_score']) if r['deepfake_score'] is not none else '–' }}</td></tr>
+            · deepfake {{ '%.2f'|format(r['deepfake_score']) if r['deepfake_score'] is not none else '–' }}
+            {% if r['confidence'] %} · confidence {{ r['confidence'] }}{% endif %}</td></tr>
+        {% if r['frame_scores'] %}<tr><td class="muted">Frames</td><td>[AI, deepfake] per frame: {{ r['frame_scores'] }}</td></tr>{% endif %}
         <tr><td class="muted">C2PA</td><td>{{ r['c2pa'] }}</td></tr>
         {% endif %}
         {% if r['error'] %}<tr><td class="muted">Error</td><td>{{ r['error'] }}</td></tr>{% endif %}

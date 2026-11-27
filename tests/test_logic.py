@@ -12,22 +12,25 @@ NO_C2PA = {"found": False}
 # ---------- verdict rules ----------
 
 @pytest.mark.parametrize("ai,df,expected", [
-    (0.99, 0.01, ("ai", "ai_generated")),
-    (0.10, 0.95, ("ai", "deepfake")),
-    (0.05, 0.02, ("real", "real")),
-    (0.50, 0.02, ("unclear", "unclear")),
-    (0.10, 0.40, ("unclear", "unclear")),
+    (0.99, 0.01, ("ai", "ai_generated", "high")),
+    (0.90, 0.01, ("ai", "ai_generated", "medium")),
+    (0.10, 0.95, ("ai", "deepfake", "high")),
+    (0.001, 0.001, ("real", "real", "high")),
+    (0.001, 0.20, ("real", "real", "high")),     # the football clip's median after the fix
+    (0.10, 0.35, ("real", "real", "medium")),
+    (0.50, 0.02, ("unclear", "unclear", None)),
+    (0.001, 0.58, ("unclear", "unclear", None)),  # borderline face-swap score
 ])
 def test_decide_scores(ai, df, expected):
     assert decide(NO_C2PA, {"ai": ai, "deepfake": df}) == expected
 
 
 def test_decide_c2pa_ai_wins_even_if_detector_says_real():
-    assert decide({"found": True, "ai": True}, {"ai": 0.01, "deepfake": 0.0}) == ("ai", "ai_c2pa")
+    assert decide({"found": True, "ai": True}, {"ai": 0.01, "deepfake": 0.0}) == ("ai", "ai_c2pa", "high")
 
 
 def test_decide_detector_failed():
-    assert decide(NO_C2PA, None) == ("unclear", "failed")
+    assert decide(NO_C2PA, None) == ("unclear", "failed", None)
 
 
 # ---------- texts ----------
@@ -135,16 +138,20 @@ def test_sightengine_parses_scores(jpeg, monkeypatch):
     assert calls[0]["models"] == "genai,deepfake"
 
 
-def test_sightengine_video_takes_max_over_frames(mp4, monkeypatch):
-    scores = iter([0.1, 0.9, 0.2])
+def test_sightengine_video_max_ai_and_median_deepfake(mp4, monkeypatch):
+    # One borderline deepfake frame (0.58) must not decide the whole video
+    scores = iter([(0.1, 0.58), (0.9, 0.09), (0.2, 0.15)])
 
     def fake_post(url, data, files, timeout):
+        ai, df = next(scores)
         return FakeResponse(200, {"status": "success",
-                                  "type": {"ai_generated": next(scores), "deepfake": 0.0}})
+                                  "type": {"ai_generated": ai, "deepfake": df}})
     monkeypatch.setattr(httpx, "post", fake_post)
     det = SightengineDetector("u", "s")
     det.MIN_GAP = 0
-    assert det.check(mp4, "video") == {"ai": 0.9, "deepfake": 0.0, "frames": 3}
+    out = det.check(mp4, "video")
+    assert (out["ai"], out["deepfake"], out["frames"]) == (0.9, 0.15, 3)
+    assert out["frame_scores"] == [[0.1, 0.58], [0.9, 0.09], [0.2, 0.15]]
 
 
 def test_sightengine_retries_when_throttled_then_reports_errors(jpeg, monkeypatch):

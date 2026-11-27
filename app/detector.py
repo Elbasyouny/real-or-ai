@@ -12,6 +12,7 @@ Sightengine docs: https://sightengine.com/docs/ai-generated-image-detection
 """
 import logging
 import re
+import statistics
 import subprocess
 import tempfile
 import threading
@@ -136,9 +137,10 @@ class SightengineDetector:
 
     def check(self, path: Path, kind: str) -> dict:
         """
-        Returns {'ai': 0..1, 'deepfake': 0..1, 'frames': n}.
-        For videos we keep the HIGHEST score across frames (one strongly
-        AI-looking frame is enough to be suspicious).
+        Returns {'ai': 0..1, 'deepfake': 0..1, 'frames': n, 'frame_scores': [...]}.
+        For videos: the HIGHEST AI-generated score across frames, and the
+        MEDIAN deepfake score (one borderline frame shouldn't decide - a real
+        face swap shows on most frames).
         """
         if kind == "image":
             with tempfile.TemporaryDirectory() as tmp:
@@ -149,8 +151,9 @@ class SightengineDetector:
             results = [self._call(f) for f in frames]
         return {
             "ai": max(r["ai"] for r in results),
-            "deepfake": max(r["deepfake"] for r in results),
+            "deepfake": statistics.median(r["deepfake"] for r in results),
             "frames": len(results),
+            "frame_scores": [[round(r["ai"], 3), round(r["deepfake"], 3)] for r in results],
         }
 
 

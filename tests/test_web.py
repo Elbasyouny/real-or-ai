@@ -45,9 +45,10 @@ def test_image_check_end_to_end(client, jpeg, monkeypatch):
     r = upload(client, jpeg, "image/jpeg")
     assert r.status_code == 303 and r.headers["location"].startswith("/r/")
     page = client.get(r.headers["location"] + "?lang=en").text
-    assert "Likely AI-generated" in page and "No tool is 100% accurate" in page
+    assert "Likely an AI-made or AI-altered photo" in page and "Confidence: high" in page
+    assert "No tool is 100% accurate" in page
     ar = client.get(r.headers["location"] + "?lang=ar").text
-    assert "على الأرجح مُولّد" in ar
+    assert "على الأرجح صورة مُولّدة" in ar and "درجة الثقة: عالية" in ar
 
     row = db.recent_requests()[0]
     assert (row["kind"], row["status"], row["verdict"], row["is_repeat"]) == ("image", "done", "ai", 0)
@@ -63,7 +64,7 @@ def test_video_check(client, mp4, monkeypatch):
     set_scores(monkeypatch, 0.02, 0.01)
     r = upload(client, mp4, "video/mp4")
     page = client.get(r.headers["location"] + "?lang=en").text
-    assert "Likely real" in page
+    assert "Likely a real video" in page and "Confidence: high" in page
     assert db.recent_requests()[0]["kind"] == "video"
 
 
@@ -197,4 +198,44 @@ def test_camera_content_credentials_are_reported_but_not_ai(client, jpeg, tmp_pa
     set_scores(monkeypatch, 0.02, 0.01)
     loc = upload(client, signed, "image/jpeg").headers["location"]
     page = client.get(loc + "?lang=en").text
-    assert "Likely real" in page and "contains Content Credentials (by Test Org)" in page
+    assert "Likely a real photo" in page and "contains Content Credentials (by Test Org)" in page
+
+
+def test_search_buttons_and_image(client, jpeg, mp4, monkeypatch):
+    set_scores(monkeypatch, 0.02, 0.01)
+    loc = upload(client, jpeg, "image/jpeg").headers["location"]
+    page = client.get(loc + "?lang=en", headers={"x-forwarded-proto": "https"}).text
+    assert "lens.google.com/uploadbyurl?url=https%3A%2F%2Ftestserver%2Fr%2F" in page
+    assert "bing.com/images/search" in page
+    img = client.get(loc + "/search.jpg")
+    assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+    # Videos give a still frame
+    vloc = upload(client, mp4, "video/mp4").headers["location"]
+    vimg = client.get(vloc + "/search.jpg")
+    assert vimg.status_code == 200 and vimg.content[:2] == b"\xff\xd8"
+    # Unknown token -> nothing
+    assert client.get("/r/not-a-token/search.jpg").status_code == 404
+
+
+def test_search_unavailable_after_media_deleted(client, jpeg, monkeypatch):
+    set_scores(monkeypatch, 0.02, 0.01)
+    loc = upload(client, jpeg, "image/jpeg").headers["location"]
+    client.get(loc + "/search.jpg")  # creates the search copy too
+    with db.connect() as c:
+        c.execute("UPDATE reviews SET expires_at=?", ((db.now_utc() - timedelta(hours=1)).isoformat(),))
+    worker.purge_expired()
+    assert not any(settings().media_dir.iterdir())  # media AND search copy deleted
+    assert client.get(loc + "/search.jpg").status_code == 404
+    assert "search is no longer available" in client.get(loc + "?lang=en").text
+
+
+def test_old_database_gets_new_columns(env):
+    import sqlite3
+    settings().data_dir.mkdir(parents=True, exist_ok=True)
+    old = sqlite3.connect(settings().db_path)
+    old.executescript(db.SCHEMA)  # first-version tables, without the new columns
+    old.close()
+    db.init()
+    with db.connect() as c:
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(requests)")}
+    assert {"confidence", "frame_scores"} <= cols

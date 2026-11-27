@@ -9,9 +9,23 @@
 {% else %}
   <div class="card">
     <p class="verdict v-{{ row['verdict'] }}">{{ verdict_text }}</p>
+    {% if confidence_text %}<p class="muted" style="margin-top:0">{{ confidence_text }}</p>{% endif %}
     <p>{{ reason_text }}</p>
     {% if c2pa_text %}<p class="muted">{{ c2pa_text }}</p>{% endif %}
     <p class="muted">{{ t('disclaimer') }}</p>
+  </div>
+  <div class="card">
+    <strong>{{ t('search_title') }}</strong>
+    {% if search_links %}
+      <p class="muted">{{ search_help }}</p>
+      <p style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:0">
+        {% for name, url in search_links %}
+        <a class="btn" href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ name }}</a>
+        {% endfor %}
+      </p>
+    {% else %}
+      <p class="muted">{{ t('search_gone') }}</p>
+    {% endif %}
   </div>
   {% if admin_verdict_text or row['admin_note'] %}
   <div class="card">

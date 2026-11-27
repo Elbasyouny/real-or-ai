@@ -57,7 +57,8 @@ class Settings:
     video_frames: int       # how many frames we sample from each video
 
     ai_threshold: float     # score at or above this => "Likely AI"
-    real_threshold: float   # all scores at or below this => "Likely real"
+    real_threshold: float   # AI score at or below this (and low deepfake) => "Likely real"
+    deepfake_real_threshold: float  # deepfake score at or below this counts as "no sign"
 
     ffmpeg_path: str        # the ffmpeg program (used to grab frames from videos)
 
@@ -92,5 +93,6 @@ def settings() -> Settings:
         video_frames=_int("VIDEO_FRAMES", 3),
         ai_threshold=_float("AI_THRESHOLD", 0.85),
         real_threshold=_float("REAL_THRESHOLD", 0.15),
+        deepfake_real_threshold=_float("DEEPFAKE_REAL_THRESHOLD", 0.4),
         ffmpeg_path=_str("FFMPEG_PATH", "ffmpeg"),
     )

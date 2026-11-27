@@ -25,6 +25,7 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
@@ -191,13 +192,51 @@ def result(request: Request, token: str):
                       error=texts.ui("not_found", lang), recent=[])
     ctx = {"row": row, "processing": row["status"] == "processing"}
     if row["verdict"]:
-        ctx["verdict_text"] = texts.VERDICTS[row["verdict"]][lang]
+        ctx["verdict_text"] = texts.headline(row["verdict"], row["kind"], lang)
+        if row["confidence"]:
+            ctx["confidence_text"] = texts.CONFIDENCE[row["confidence"]][lang]
         ctx["reason_text"] = texts.reason_text(row["reason"], lang, row["c2pa_by"])
         if row["c2pa_found"] and row["reason"] != "ai_c2pa":
             ctx["c2pa_text"] = texts.c2pa_text(lang, row["c2pa_by"])
+        # Reverse image search links (only while the file still exists)
+        review = db.get_review(row["id"])
+        if review and review["media_path"] and Path(review["media_path"]).exists():
+            image_url = quote(f"{public_base(request)}/r/{token}/search.jpg", safe="")
+            ctx["search_links"] = [
+                ("Google Lens", f"https://lens.google.com/uploadbyurl?url={image_url}"),
+                ("Bing", f"https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:{image_url}"),
+            ]
+            ctx["search_help"] = texts.ui("search_help", lang,
+                                          what=texts.ui(f"search_what_{row['kind']}", lang))
+        else:
+            ctx["search_gone"] = True
     if row["admin_verdict"] or row["admin_note"]:
         ctx["admin_verdict_text"] = texts.VERDICTS.get(row["admin_verdict"] or "", {}).get(lang, "")
     return render(request, "result.html", lang, **ctx)
+
+
+def public_base(request: Request) -> str:
+    """This site's public address, as the visitor sees it (works behind Cloudflare/Render)."""
+    s = settings()
+    if s.public_base_url and "localhost" not in s.public_base_url:
+        return s.public_base_url
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    return f"{proto}://{request.headers.get('host', request.url.netloc)}"
+
+
+@app.get("/r/{token}/search.jpg")
+def search_image(token: str):
+    """
+    The image Google Lens / Bing download when the user taps a search button.
+    Only reachable with the private result token, and only until the file is deleted.
+    """
+    row = db.get_by_token(token)
+    review = db.get_review(row["id"]) if row else None
+    if not review or not review["media_path"] or not Path(review["media_path"]).exists():
+        raise HTTPException(404, "Not available")
+    path = worker.make_search_image(Path(review["media_path"]), row["kind"])
+    return FileResponse(path, media_type="image/jpeg",
+                        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
 
 @app.get("/privacy", response_class=HTMLResponse)

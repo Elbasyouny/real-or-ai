@@ -19,6 +19,28 @@ VERDICTS = {
     "unclear": {"ar": "🟡 غير واضح", "en": "🟡 Unclear"},
 }
 
+# Headline on the result page, by verdict and media type
+HEADLINES = {
+    ("ai", "image"): {"ar": "🔴 على الأرجح صورة مُولّدة أو مُعدّلة بالذكاء الاصطناعي",
+                      "en": "🔴 Likely an AI-made or AI-altered photo"},
+    ("ai", "video"): {"ar": "🔴 على الأرجح فيديو مُولّد أو مُعدّل بالذكاء الاصطناعي",
+                      "en": "🔴 Likely an AI-made or AI-altered video"},
+    ("real", "image"): {"ar": "🟢 على الأرجح صورة حقيقية", "en": "🟢 Likely a real photo"},
+    ("real", "video"): {"ar": "🟢 على الأرجح فيديو حقيقي", "en": "🟢 Likely a real video"},
+    ("unclear", "image"): {"ar": "🟡 غير واضح", "en": "🟡 Unclear"},
+    ("unclear", "video"): {"ar": "🟡 غير واضح", "en": "🟡 Unclear"},
+}
+
+CONFIDENCE = {
+    "high": {"ar": "درجة الثقة: عالية", "en": "Confidence: high"},
+    "medium": {"ar": "درجة الثقة: متوسطة", "en": "Confidence: medium"},
+}
+
+
+def headline(verdict: str, kind: str, lang: str) -> str:
+    return HEADLINES.get((verdict, kind), VERDICTS[verdict])[lang]
+
+
 REASONS = {
     "ai_c2pa": {
         "ar": "بيانات الاعتماد (Content Credentials) داخل الملف تقول إنه صُنع بالذكاء الاصطناعي{by}.",
@@ -143,8 +165,19 @@ UI = {
     "check_another": {"ar": "افحص ملفاً آخر", "en": "Check another file"},
     "reviewer": {"ar": "👤 تحديث من فريق المراجعة", "en": "👤 Update from our review team"},
     "disclaimer": {
-        "ar": "⚠️ لا توجد أداة دقيقة 100%. نصيحة: ابحث عن المصدر الأصلي (مثلاً بحث عكسي عن الصورة، أو أول حساب نشره).",
-        "en": "⚠️ No tool is 100% accurate. Tip: look for the original source (e.g. a reverse image search, or the first account that posted it).",
+        "ar": "⚠️ لا توجد أداة دقيقة 100%. نصيحة: ابحث عن المصدر الأصلي (استخدم زر البحث بالأسفل، أو ابحث عن أول حساب نشره).",
+        "en": "⚠️ No tool is 100% accurate. Tip: look for the original source (use the search buttons below, or find the first account that posted it).",
+    },
+    "search_title": {"ar": "🔎 ابحث عن المصدر الأصلي", "en": "🔎 Search for the original"},
+    "search_help": {
+        "ar": "يفتح بحثاً عكسياً عن {what} لترى أين نُشرت من قبل. يُرسل الصورة إلى المحرك الذي تختاره.",
+        "en": "Opens a reverse image search for {what} so you can see where it appeared before. The image is sent to the search engine you pick.",
+    },
+    "search_what_image": {"ar": "هذه الصورة", "en": "this photo"},
+    "search_what_video": {"ar": "لقطة من منتصف الفيديو", "en": "a still from the middle of the video"},
+    "search_gone": {
+        "ar": "حُذف الملف (نحذف الملفات بعد 24 ساعة)، لذلك البحث غير متاح.",
+        "en": "The file has been deleted (we delete files after 24 hours), so search is no longer available.",
     },
     "save_link": {
         "ar": "احفظ هذا الرابط: إذا راجع فريقنا الفحص سيظهر التحديث هنا.",
