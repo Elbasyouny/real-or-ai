@@ -77,6 +77,16 @@ def make_search_image(media: Path, kind: str) -> Path:
     return out
 
 
+def delete_media(request_id: int) -> None:
+    """Delete one check's media file, its search still, and the review row now."""
+    review = db.get_review(request_id)
+    if review and review["media_path"]:
+        p = Path(review["media_path"])
+        p.unlink(missing_ok=True)
+        search_image_path(p).unlink(missing_ok=True)
+    db.delete_review(request_id)
+
+
 def purge_expired() -> int:
     """Delete media (and phone numbers) whose review time is over. Returns count."""
     rows = db.pop_expired_reviews()

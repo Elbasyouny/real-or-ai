@@ -209,8 +209,10 @@ def result(request: Request, token: str):
             ]
             ctx["search_help"] = texts.ui("search_help", lang,
                                           what=texts.ui(f"search_what_{row['kind']}", lang))
+            ctx["can_delete"] = True
         else:
             ctx["search_gone"] = True
+        ctx["just_deleted"] = request.query_params.get("deleted") == "1"
     if row["admin_verdict"] or row["admin_note"]:
         ctx["admin_verdict_text"] = texts.VERDICTS.get(row["admin_verdict"] or "", {}).get(lang, "")
     return render(request, "result.html", lang, **ctx)
@@ -240,9 +242,31 @@ def search_image(token: str):
                         headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
 
+@app.post("/r/{token}/delete")
+def delete_my_file(token: str, lang: str = Form("en")):
+    """The user deletes their file (and search still) right now. The anonymous log stays."""
+    row = db.get_by_token(token)
+    if not row:
+        raise HTTPException(404, "Not found")
+    worker.delete_media(row["id"])
+    return RedirectResponse(f"/r/{token}?lang={lang if lang in ('ar', 'en') else 'en'}&deleted=1",
+                            status_code=303)
+
+
+LEGAL_UPDATED = "2026-11-27"
+
+
 @app.get("/privacy", response_class=HTMLResponse)
 def privacy(request: Request):
-    return render(request, "privacy.html", get_lang(request))
+    s = settings()
+    return render(request, "privacy.html", get_lang(request), operator=s.operator_name,
+                  updated=LEGAL_UPDATED, review_hours=s.review_hours)
+
+
+@app.get("/terms", response_class=HTMLResponse)
+def terms(request: Request):
+    return render(request, "terms.html", get_lang(request), operator=settings().operator_name,
+                  updated=LEGAL_UPDATED)
 
 
 @app.get("/health", response_class=PlainTextResponse)

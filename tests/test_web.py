@@ -156,7 +156,7 @@ def test_media_deleted_after_review_window(client, jpeg, monkeypatch):
 
 
 def test_privacy_page(client):
-    assert "deleted automatically within 24 hours" in client.get("/privacy?lang=en").text
+    assert "deleted automatically within <b>24 hours</b>" in client.get("/privacy?lang=en").text
     assert "24 ساعة" in client.get("/privacy?lang=ar").text
 
 
@@ -249,3 +249,38 @@ def test_save_tips_for_every_app_in_both_languages(client):
     for app_name in ("TikTok", "Instagram", "Snapchat", "YouTube", "Facebook", "WhatsApp", "Screen recording"):
         assert app_name in en
     assert "تسجيل الشاشة" in client.get("/?lang=ar").text
+
+
+def test_terms_and_privacy_pages(client, monkeypatch):
+    en = client.get("/terms?lang=en").text
+    for phrase in ("can be wrong", "as is", "Limitation of liability", "State of Kuwait", "Arabic version prevails"):
+        assert phrase in en
+    assert "دولة الكويت" in client.get("/terms?lang=ar").text
+    # Placeholders are shown until the operator name and contact are set...
+    assert "[operator name — to be added]" in en and "help@example.com" in en
+    monkeypatch.setenv("SUPPORT_CONTACT", "")
+    settings.cache_clear()
+    assert "[contact email — to be added]" in client.get("/privacy?lang=en").text
+    # ...and are replaced (safely escaped) once set
+    monkeypatch.setenv("OPERATOR_NAME", "Test <Co>")
+    settings.cache_clear()
+    page = client.get("/privacy?lang=en").text
+    assert "Test &lt;Co&gt;" in page and "[operator name" not in page
+    # Footer and upload form link to both pages
+    home = client.get("/?lang=en").text
+    assert 'href="/terms"' in home and "I agree to the Terms of Use" in home
+
+
+def test_user_can_delete_file_now(client, jpeg, monkeypatch):
+    set_scores(monkeypatch, 0.02, 0.01)
+    loc = upload(client, jpeg, "image/jpeg").headers["location"]
+    client.get(loc + "/search.jpg")
+    assert "Delete my file now" in client.get(loc + "?lang=en").text
+    r = client.post(loc + "/delete", data={"lang": "en"}, follow_redirects=False)
+    assert r.status_code == 303
+    page = client.get(r.headers["location"]).text
+    assert "Your file has been deleted" in page and "Likely a real photo" in page
+    assert "Delete my file now" not in page
+    assert not any(settings().media_dir.iterdir())
+    assert db.recent_requests()[0]["verdict"] == "real"  # anonymous log kept
+    assert client.post("/r/nope/delete").status_code == 404

@@ -1,4 +1,4 @@
-# Real or AI?
+﻿# Real or AI?
 
 A small website (WhatsApp later) where people upload a photo or video and get a verdict:
 **Likely AI**, **Likely real** or **Unclear**, in Arabic or English.
@@ -23,7 +23,7 @@ How a check works:
 
 ## Run on this PC
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000 --no-access-log
 ```
 Then open http://localhost:8000. The admin page is at `/admin` (user name `admin`).
 

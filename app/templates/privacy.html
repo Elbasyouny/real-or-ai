@@ -1,26 +1,135 @@
 {% extends "base.html" %}
+{% block style %}
+  .legal h2 { margin-top:0; } .legal h3 { margin:22px 0 6px; font-size:17px; }
+  .legal p, .legal li { font-size:15px; } .legal ul { padding-inline-start:20px; }
+  .todo { background:#fff3cd; color:#5c4400; padding:0 4px; border-radius:4px; }
+{% endblock %}
 {% block content %}
+{% set who = (operator|e) if operator else ('<span class="todo">[اسم الجهة المشغّلة — يُضاف لاحقاً]</span>' if lang == 'ar' else '<span class="todo">[operator name — to be added]</span>') %}
+{% set contact = (support|e) if support else ('<span class="todo">[بريد التواصل — يُضاف لاحقاً]</span>' if lang == 'ar' else '<span class="todo">[contact email — to be added]</span>') %}
+<div class="card legal">
 {% if lang == 'ar' %}
-<div class="card">
-  <h2 style="margin-top:0">الخصوصية</h2>
-  <p><strong>ماذا نفعل:</strong> نفحص الصورة أو الفيديو الذي ترفعه لنقدّر إن كان على الأرجح مُولّداً أو مُعدّلاً بالذكاء الاصطناعي.</p>
-  <p><strong>من يرى ملفك:</strong> يُرسل الملف (أو لقطات من الفيديو) إلى خدمة فحص خارجية (Sightengine، فرنسا/الاتحاد الأوروبي) تقول إنها تحذف الملفات بعد المعالجة ولا تستخدمها لتدريب نماذجها. قد يراجع شخص من فريقنا الفحص يدوياً.</p>
-  <p><strong>كم نحتفظ به:</strong> يُحذف ملفك تلقائياً خلال 24 ساعة. نحتفظ فقط بسجل مجهول: رقم تعريف عشوائي لمتصفحك، والوقت، ونوع الملف، والنتيجة.</p>
-  <p><strong>ملفات تعريف الارتباط:</strong> نستخدم ملف تعريف واحد مجهول لنعرض لك فحوصاتك ولنعرف عدد الزوار العائدين، وآخر لحفظ اللغة.</p>
-  <p><strong>البحث عن المصدر:</strong> إذا ضغطت زر Google Lens أو Bing، تُرسل الصورة (أو لقطة من الفيديو) إلى ذلك المحرك عبر رابط خاص يعمل حتى حذف الملف. لا يحدث ذلك إلا إذا ضغطت الزر.</p>
-  <p><strong>تنبيه:</strong> النتيجة تقدير آلي وقد تكون خاطئة. لا تعتمد عليها وحدها لاتخاذ قرارات مهمة.</p>
-  {% if support %}<p>{{ t('contact', support=support) }}</p>{% endif %}
-</div>
+  <h2>سياسة الخصوصية</h2>
+  <p class="muted">آخر تحديث: {{ updated }}</p>
+  <p>توضح هذه السياسة كيف يتعامل موقع «حقيقي أم ذكاء اصطناعي؟» (يُشار إليه بـ«الخدمة») الذي تديره {{ who|safe }} («نحن») مع معلوماتك. باستخدامك الخدمة فإنك توافق على هذه السياسة وعلى <a href="/terms">شروط الاستخدام</a>.</p>
+
+  <h3>1. ما الذي تفعله الخدمة</h3>
+  <p>ترفع صورة أو فيديو، ونقدّر آلياً إن كان على الأرجح مُولّداً أو مُعدّلاً بالذكاء الاصطناعي، ونعرض لك النتيجة. لا نطلب منك إنشاء حساب ولا نطلب اسمك أو رقم هاتفك أو بريدك.</p>
+
+  <h3>2. المعلومات التي نجمعها</h3>
+  <ul>
+    <li><b>الملف الذي ترفعه</b> (صورة أو فيديو) وأي بيانات وصفية بداخله، مثل بيانات الاعتماد (Content Credentials / C2PA).</li>
+    <li><b>نتائج الفحص</b>: درجات أدوات الكشف، والحكم، ومعلومات بيانات الاعتماد إن وُجدت.</li>
+    <li><b>سجل مجهول</b>: رقم تعريف عشوائي لمتصفحك، ووقت الفحص، ونوع الملف، والنتيجة، وهل سبق لك استخدام الخدمة، ولغتك المختارة.</li>
+    <li><b>ملفات تعريف الارتباط (Cookies)</b>: «uid» (رقم عشوائي لعرض فحوصاتك ومعرفة عدد الزوار العائدين، لمدة تصل إلى سنتين) و«lang» (لحفظ لغتك). لا نستخدم ملفات تعريف إعلانية أو أدوات تتبّع من جهات أخرى.</li>
+  </ul>
+  <p><b>ما لا نجمعه:</b> لا نحفظ عنوان IP الخاص بك في قاعدة بياناتنا، ولا نطلب بيانات شخصية. لكن مزوّدي الاستضافة والشبكة (انظر البند 4) قد يعالجون عنوان IP تقنياً لإيصال الموقع إليك.</p>
+  <p><b>تنبيه مهم:</b> قد تحتوي الصور والفيديوهات على وجوه أشخاص أو معلومات شخصية. لا ترفع محتوى لا يحق لك مشاركته، ولا محتوى حساساً أو خاصاً.</p>
+
+  <h3>3. كيف نستخدم المعلومات</h3>
+  <ul>
+    <li>لإجراء الفحص وعرض النتيجة لك.</li>
+    <li>لمراجعة بعض الفحوصات يدوياً من فريقنا لتحسين الدقة، وقد نضيف ملاحظة تظهر في صفحة نتيجتك.</li>
+    <li>لإحصاءات مجهولة عن الاستخدام (عدد الفحوصات يومياً والزوار العائدين) لتحسين الخدمة.</li>
+    <li>لمنع إساءة الاستخدام وتطبيق الحدود اليومية.</li>
+  </ul>
+  <p>لا نبيع معلوماتك، ولا نستخدم ملفاتك للإعلانات، ولا نستخدمها لتدريب نماذج ذكاء اصطناعي.</p>
+
+  <h3>4. من يعالج ملفك (جهات خارجية)</h3>
+  <ul>
+    <li><b>Sightengine</b> (شركة Kozelo SAS، فرنسا): خدمة كشف المحتوى المُولّد بالذكاء الاصطناعي. نرسل إليها الصورة أو لقطات من الفيديو. وفق سياستها المنشورة، تُحذف الملفات بعد المعالجة ولا تُستخدم لتدريب نماذجها، وقد تتم المعالجة في الاتحاد الأوروبي أو كندا أو الولايات المتحدة. <a href="https://sightengine.com/policies/privacy" target="_blank" rel="noopener">سياسة خصوصية Sightengine</a></li>
+    <li><b>مزوّدو الاستضافة والشبكة</b> (حالياً Cloudflare لإيصال الموقع): ينقلون البيانات بيننا وبينك وقد يعالجون عنوان IP تقنياً.</li>
+    <li><b>Google Lens وBing</b>: فقط إذا ضغطت زر «ابحث عن المصدر الأصلي»، تُرسل الصورة (أو لقطة من الفيديو) إلى المحرك الذي اخترته، وتخضع لسياسة خصوصيته.</li>
+  </ul>
+  <p>قد تنتقل بياناتك إلى دول خارج بلدك لهذه الأغراض. باستخدام الخدمة توافق على هذا النقل.</p>
+
+  <h3>5. مدة الاحتفاظ</h3>
+  <ul>
+    <li><b>ملفك</b> (واللقطة المستخدمة للبحث): يُحذف تلقائياً خلال <b>{{ review_hours }} ساعة</b>، أو فوراً إذا ضغطت «احذف ملفي الآن» في صفحة النتيجة.</li>
+    <li><b>السجل المجهول ونتيجة الفحص</b>: نحتفظ بهما ما دام ذلك ضرورياً لتشغيل الخدمة وتحسينها. لا يحتويان على ملفك ولا على بيانات تواصل معك.</li>
+    <li><b>رابط النتيجة</b> يبقى يعمل لعرض الحكم بعد حذف الملف، ولا يعرض الملف نفسه.</li>
+  </ul>
+
+  <h3>6. الأمان</h3>
+  <p>نستخدم اتصالاً مشفّراً (HTTPS)، وروابط نتائج عشوائية يصعب تخمينها، وصفحة إدارة محمية بكلمة مرور، ونحفظ مفاتيح الخدمات بشكل منفصل عن الشيفرة. لا توجد طريقة نقل أو تخزين آمنة 100%، لذلك لا نضمن الأمان المطلق. أي شخص يملك رابط نتيجتك يمكنه رؤية الحكم، فلا تشاركه إلا مع من تريد.</p>
+
+  <h3>7. حقوقك وخياراتك</h3>
+  <ul>
+    <li>احذف ملفك فوراً بزر «احذف ملفي الآن» في صفحة النتيجة.</li>
+    <li>امسح ملفات تعريف الارتباط من متصفحك في أي وقت (ستظهر لنا كزائر جديد).</li>
+    <li>لأي طلب يتعلق ببياناتك (اطلاع أو حذف أو اعتراض)، تواصل معنا وأرفق رابط النتيجة، لأننا لا نعرف هويتك بدونه.</li>
+  </ul>
+
+  <h3>8. الأطفال</h3>
+  <p>الخدمة غير موجهة لمن هم دون 13 عاماً. إذا كان عمرك أقل من 18 عاماً فاستخدمها بإذن ولي أمرك. لا ترفع صوراً أو فيديوهات لقاصرين.</p>
+
+  <h3>9. التغييرات على هذه السياسة</h3>
+  <p>قد نحدّث هذه السياسة. سننشر النسخة الجديدة هنا مع تاريخ التحديث، واستمرارك في استخدام الخدمة يعني موافقتك عليها.</p>
+
+  <h3>10. التواصل</h3>
+  <p>للأسئلة أو الطلبات أو الشكاوى: {{ contact|safe }}</p>
+  <p class="muted">في حال وجود اختلاف بين النسختين العربية والإنجليزية، تُعتمد النسخة العربية.</p>
 {% else %}
-<div class="card">
-  <h2 style="margin-top:0">Privacy</h2>
-  <p><strong>What we do:</strong> we check the photo or video you upload to estimate whether it is likely AI-generated or AI-altered.</p>
-  <p><strong>Who sees your file:</strong> the file (or still frames from a video) is sent to a third-party detection service (Sightengine, France/EU), which says it deletes files after processing and does not use them to train its models. A person from our team may review the check manually.</p>
-  <p><strong>How long we keep it:</strong> your file is deleted automatically within 24 hours. We keep only an anonymous log: a random ID for your browser, the time, the file type and the result.</p>
-  <p><strong>Cookies:</strong> one anonymous cookie lets us show your recent checks and count returning visitors; another remembers your language.</p>
-  <p><strong>Searching for the original:</strong> if you tap the Google Lens or Bing button, the photo (or a still from the video) is sent to that search engine through a private link that works until the file is deleted. This only happens if you tap the button.</p>
-  <p><strong>Note:</strong> the result is an automated estimate and can be wrong. Don't rely on it alone for important decisions.</p>
-  {% if support %}<p>{{ t('contact', support=support) }}</p>{% endif %}
-</div>
+  <h2>Privacy Policy</h2>
+  <p class="muted">Last updated: {{ updated }}</p>
+  <p>This policy explains how the "Real or AI?" website (the "Service"), run by {{ who|safe }} ("we", "us"), handles your information. By using the Service you agree to this policy and to our <a href="/terms">Terms of Use</a>.</p>
+
+  <h3>1. What the Service does</h3>
+  <p>You upload a photo or video; we automatically estimate whether it is likely AI-generated or AI-altered and show you the result. You don't create an account, and we don't ask for your name, phone number or email.</p>
+
+  <h3>2. Information we collect</h3>
+  <ul>
+    <li><b>The file you upload</b> (photo or video) and any metadata inside it, such as Content Credentials (C2PA).</li>
+    <li><b>Check results</b>: detection scores, the verdict, and Content Credentials details if present.</li>
+    <li><b>An anonymous log</b>: a random ID for your browser, the time of the check, the file type, the result, whether you used the Service before, and your chosen language.</li>
+    <li><b>Cookies</b>: "uid" (a random ID used to show your recent checks and count returning visitors; kept up to 2 years) and "lang" (remembers your language). We use no advertising cookies and no third-party trackers.</li>
+  </ul>
+  <p><b>What we don't collect:</b> we don't store your IP address in our database and we don't ask for personal details. Our hosting and network providers (see section 4) may process your IP address technically to deliver the website to you.</p>
+  <p><b>Important:</b> photos and videos can contain people's faces or personal information. Don't upload content you don't have the right to share, or sensitive or private content.</p>
+
+  <h3>3. How we use information</h3>
+  <ul>
+    <li>To run the check and show you the result.</li>
+    <li>To let our team manually review some checks to improve accuracy; we may add a note that appears on your result page.</li>
+    <li>For anonymous usage statistics (daily checks, returning visitors) to improve the Service.</li>
+    <li>To prevent abuse and apply daily limits.</li>
+  </ul>
+  <p>We don't sell your information, we don't use your files for advertising, and we don't use them to train AI models.</p>
+
+  <h3>4. Who processes your file (third parties)</h3>
+  <ul>
+    <li><b>Sightengine</b> (Kozelo SAS, France): the AI-detection service. We send it the photo or still frames from the video. According to its published policy, files are deleted after processing and are not used to train its models; processing may happen in the EU, Canada or the US. <a href="https://sightengine.com/policies/privacy" target="_blank" rel="noopener">Sightengine privacy policy</a></li>
+    <li><b>Hosting and network providers</b> (currently Cloudflare, which delivers the website): they carry data between you and us and may process your IP address technically.</li>
+    <li><b>Google Lens and Bing</b>: only if you tap a "Search for the original" button, the photo (or a still from the video) is sent to the search engine you chose, under that company's privacy policy.</li>
+  </ul>
+  <p>Your data may be transferred to countries outside your own for these purposes. By using the Service you agree to these transfers.</p>
+
+  <h3>5. How long we keep it</h3>
+  <ul>
+    <li><b>Your file</b> (and the still used for searching): deleted automatically within <b>{{ review_hours }} hours</b>, or immediately if you tap "Delete my file now" on the result page.</li>
+    <li><b>The anonymous log and check result</b>: kept as long as needed to run and improve the Service. They contain neither your file nor any contact details.</li>
+    <li><b>Your result link</b> keeps showing the verdict after the file is deleted; it never shows the file itself.</li>
+  </ul>
+
+  <h3>6. Security</h3>
+  <p>We use encrypted connections (HTTPS), hard-to-guess random result links, a password-protected admin page, and we keep service keys separate from the code. No method of transfer or storage is 100% secure, so we can't guarantee absolute security. Anyone with your result link can see the verdict, so only share it with people you choose.</p>
+
+  <h3>7. Your rights and choices</h3>
+  <ul>
+    <li>Delete your file at any time with "Delete my file now" on the result page.</li>
+    <li>Clear cookies in your browser at any time (you'll then appear to us as a new visitor).</li>
+    <li>For any request about your data (access, deletion, objection), contact us and include your result link — without it we can't tell which data is yours.</li>
+  </ul>
+
+  <h3>8. Children</h3>
+  <p>The Service is not directed at children under 13. If you are under 18, use it with a parent's or guardian's permission. Don't upload photos or videos of minors.</p>
+
+  <h3>9. Changes to this policy</h3>
+  <p>We may update this policy. We'll post the new version here with its date; continuing to use the Service means you accept it.</p>
+
+  <h3>10. Contact</h3>
+  <p>For questions, requests or complaints: {{ contact|safe }}</p>
+  <p class="muted">If the Arabic and English versions differ, the Arabic version prevails.</p>
 {% endif %}
+</div>
 {% endblock %}

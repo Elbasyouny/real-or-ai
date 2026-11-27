@@ -34,6 +34,14 @@
     {% if row['admin_note'] %}<p style="white-space:pre-wrap">{{ row['admin_note'] }}</p>{% endif %}
   </div>
   {% endif %}
+  {% if just_deleted %}<div class="card"><p style="margin:0">{{ t('deleted_ok') }}</p></div>{% endif %}
+  {% if can_delete %}
+  <form class="card" method="post" action="/r/{{ row['token'] }}/delete">
+    <input type="hidden" name="lang" value="{{ lang }}">
+    <button class="btn" type="submit" style="background:var(--ai)">{{ t('delete_now') }}</button>
+    <p class="muted" style="margin-bottom:0">{{ t('delete_help') }}</p>
+  </form>
+  {% endif %}
   <p class="muted">🔖 {{ t('save_link') }}</p>
 {% endif %}
 <p><a class="btn" href="/">{{ t('check_another') }}</a></p>

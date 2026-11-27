@@ -148,9 +148,16 @@ UI = {
     "choose": {"ar": "اختر صورة أو فيديو", "en": "Choose a photo or video"},
     "limits": {"ar": "الحد الأقصى {mb} ميغابايت.", "en": "Max {mb} MB."},
     "consent": {
-        "ar": "أفهم أن الملف سيُفحص عبر خدمات طرف ثالث ويُحذف خلال 24 ساعة.",
-        "en": "I understand my file is checked by third-party services and deleted within 24 hours.",
+        "ar": "أوافق على شروط الاستخدام وسياسة الخصوصية، وأفهم أن الملف سيُفحص عبر خدمات طرف ثالث ويُحذف خلال 24 ساعة، وأن النتيجة تقدير قد يكون خاطئاً.",
+        "en": "I agree to the Terms of Use and Privacy Policy, and understand my file is checked by third-party services, deleted within 24 hours, and that the result is an estimate that can be wrong.",
     },
+    "terms": {"ar": "شروط الاستخدام", "en": "Terms of Use"},
+    "delete_now": {"ar": "🗑️ احذف ملفي الآن", "en": "🗑️ Delete my file now"},
+    "delete_help": {
+        "ar": "يحذف الملف من خوادمنا فوراً. يبقى الحكم ظاهراً في هذا الرابط.",
+        "en": "Removes the file from our servers immediately. The verdict stays on this link.",
+    },
+    "deleted_ok": {"ar": "✅ تم حذف ملفك.", "en": "✅ Your file has been deleted."},
     "submit": {"ar": "افحص", "en": "Check"},
     "link_tip": {
         "ar": "عندك رابط تيك توك؟ افتح تيك توك ← مشاركة ← حفظ الفيديو، ثم ارفع الملف المحفوظ هنا.",

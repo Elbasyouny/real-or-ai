@@ -245,6 +245,11 @@ def get_review(request_id: int):
         return c.execute("SELECT * FROM reviews WHERE request_id=?", (request_id,)).fetchone()
 
 
+def delete_review(request_id: int) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM reviews WHERE request_id=?", (request_id,))
+
+
 def pop_expired_reviews() -> list[sqlite3.Row]:
     """Remove expired review rows and return them (so their files can be deleted)."""
     now = now_utc().isoformat()

@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block style %}
+  .legal h2 { margin-top:0; } .legal h3 { margin:22px 0 6px; font-size:17px; }
+  .legal p, .legal li { font-size:15px; } .legal ul { padding-inline-start:20px; }
+  .todo { background:#fff3cd; color:#5c4400; padding:0 4px; border-radius:4px; }
+{% endblock %}
+{% block content %}
+{% set who = (operator|e) if operator else ('<span class="todo">[اسم الجهة المشغّلة — يُضاف لاحقاً]</span>' if lang == 'ar' else '<span class="todo">[operator name — to be added]</span>') %}
+{% set contact = (support|e) if support else ('<span class="todo">[بريد التواصل — يُضاف لاحقاً]</span>' if lang == 'ar' else '<span class="todo">[contact email — to be added]</span>') %}
+<div class="card legal">
+{% if lang == 'ar' %}
+  <h2>شروط الاستخدام</h2>
+  <p class="muted">آخر تحديث: {{ updated }}</p>
+  <p>تنظّم هذه الشروط استخدامك لموقع «حقيقي أم ذكاء اصطناعي؟» («الخدمة») الذي تديره {{ who|safe }} («نحن»). باستخدامك الخدمة فإنك توافق على هذه الشروط وعلى <a href="/privacy">سياسة الخصوصية</a>. إذا لم توافق، فلا تستخدم الخدمة.</p>
+
+  <h3>1. طبيعة الخدمة: تقدير آلي وليس حكماً نهائياً</h3>
+  <ul>
+    <li>النتيجة («على الأرجح ذكاء اصطناعي» أو «على الأرجح حقيقي» أو «غير واضح») <b>تقدير احتمالي آلي</b> من أدوات خارجية، وقد تكون <b>خاطئة</b>، سواءً باعتبار محتوى حقيقي مُولّداً أو العكس.</li>
+    <li>غياب بيانات الاعتماد (Content Credentials) لا يعني أن الملف حقيقي، ووجودها لا يضمن صحته.</li>
+    <li>النتيجة <b>ليست</b> رأياً قانونياً أو مهنياً أو صحفياً أو جنائياً، ولا تصلح دليلاً رسمياً.</li>
+    <li><b>لا تعتمد على النتيجة وحدها</b> لاتخاذ قرارات مهمة، أو لاتهام أي شخص، أو للنشر، أو في أي إجراء قانوني. تحقّق دائماً من المصدر الأصلي ومن مصادر موثوقة.</li>
+    <li>ملاحظات فريق المراجعة اجتهاد بشري وقد تكون خاطئة أيضاً.</li>
+  </ul>
+
+  <h3>2. الاستخدام المسموح والممنوع</h3>
+  <p>توافق على ألا ترفع أو تستخدم الخدمة لـ:</p>
+  <ul>
+    <li>محتوى لا تملك حق مشاركته، أو ينتهك خصوصية الآخرين أو حقوق الملكية الفكرية.</li>
+    <li>أي محتوى يتضمن استغلالاً جنسياً للأطفال، أو صوراً حميمة لأشخاص دون موافقتهم، أو محتوى غير قانوني. سنحذف هذا المحتوى وقد نبلغ الجهات المختصة.</li>
+    <li>التحرش أو التشهير أو الابتزاز أو نشر معلومات مضللة عن أي شخص، بما في ذلك استخدام النتيجة لاتهامه.</li>
+    <li>الاستخدام الآلي أو المكثف (برامج، سكربتات)، أو محاولة تجاوز الحدود اليومية، أو اختراق الخدمة أو تعطيلها، أو إعادة بيعها.</li>
+  </ul>
+  <p>يحق لنا رفض أي طلب أو تقييد الوصول أو إيقافه في أي وقت دون إشعار.</p>
+
+  <h3>3. ملفاتك</h3>
+  <p>تبقى ملكيتك لملفاتك كما هي. برفعك ملفاً فإنك تمنحنا إذناً محدوداً لمعالجته لتقديم الخدمة، بما في ذلك إرساله إلى مزوّدي الخدمة المذكورين في سياسة الخصوصية، ومراجعته يدوياً، ثم حذفه كما هو موضّح. وتقرّ بأن لديك الحق في رفعه.</p>
+
+  <h3>4. خدمات الجهات الخارجية</h3>
+  <p>تعتمد الخدمة على جهات خارجية (مثل Sightengine ومزوّدي الاستضافة). أزرار البحث تنقلك إلى Google أو Bing وتخضع لشروطهما. لسنا مسؤولين عن خدمات الجهات الخارجية أو محتواها أو توفرها.</p>
+
+  <h3>5. التوفر والتغييرات</h3>
+  <p>الخدمة حالياً مجانية وتجريبية. قد نغيّرها أو نحدّ منها أو نوقفها، أو نغيّر الحدود اليومية، في أي وقت. لا نضمن أن تكون متاحة دائماً أو خالية من الأخطاء.</p>
+
+  <h3>6. إخلاء المسؤولية عن الضمانات</h3>
+  <p>تُقدَّم الخدمة <b>«كما هي» و«حسب التوفر»</b> دون أي ضمانات صريحة أو ضمنية، بما في ذلك ضمانات الدقة أو الملاءمة لغرض معين أو عدم الانتهاك، وذلك إلى أقصى حد يسمح به القانون.</p>
+
+  <h3>7. حدود المسؤولية</h3>
+  <p>إلى أقصى حد يسمح به القانون، لا نتحمّل نحن ولا مزوّدونا أي مسؤولية عن أي ضرر مباشر أو غير مباشر أو تبعي أو خاص، أو خسارة سمعة أو بيانات أو أرباح، ينتج عن استخدامك الخدمة أو عدم قدرتك على استخدامها أو اعتمادك على أي نتيجة أو ملاحظة. ولا يقيّد هذا البند أي مسؤولية لا يجوز قانوناً تقييدها.</p>
+
+  <h3>8. التعويض</h3>
+  <p>توافق على تعويضنا وحمايتنا من أي مطالبات أو خسائر تنشأ عن محتوى رفعته، أو عن مخالفتك لهذه الشروط أو للقانون، أو عن طريقة استخدامك للنتائج.</p>
+
+  <h3>9. القانون الواجب التطبيق</h3>
+  <p>تخضع هذه الشروط لقوانين دولة الكويت، وتختص محاكم دولة الكويت بالنظر في أي نزاع ينشأ عنها.</p>
+
+  <h3>10. تغييرات الشروط</h3>
+  <p>قد نحدّث هذه الشروط وننشر النسخة الجديدة هنا مع تاريخها. استمرارك في الاستخدام يعني موافقتك عليها.</p>
+
+  <h3>11. التواصل والشكاوى</h3>
+  <p>للأسئلة، أو للإبلاغ عن محتوى أو نتيجة خاطئة، أو لأي شكوى: {{ contact|safe }}</p>
+  <p class="muted">في حال وجود اختلاف بين النسختين العربية والإنجليزية، تُعتمد النسخة العربية.</p>
+{% else %}
+  <h2>Terms of Use</h2>
+  <p class="muted">Last updated: {{ updated }}</p>
+  <p>These terms govern your use of the "Real or AI?" website (the "Service"), run by {{ who|safe }} ("we", "us"). By using the Service you agree to these terms and to our <a href="/privacy">Privacy Policy</a>. If you don't agree, don't use the Service.</p>
+
+  <h3>1. What the Service is: an automated estimate, not a final judgment</h3>
+  <ul>
+    <li>The result ("Likely AI", "Likely real" or "Unclear") is an <b>automated, probabilistic estimate</b> from third-party tools and <b>can be wrong</b> — real content can be flagged as AI and AI content can be missed.</li>
+    <li>Missing Content Credentials don't mean a file is real, and their presence doesn't guarantee authenticity.</li>
+    <li>The result is <b>not</b> legal, professional, journalistic or forensic advice and is not suitable as official evidence.</li>
+    <li><b>Don't rely on the result alone</b> to make important decisions, accuse anyone, publish anything, or in any legal matter. Always check the original source and reliable sources.</li>
+    <li>Notes from our review team are human judgment and can also be wrong.</li>
+  </ul>
+
+  <h3>2. Acceptable and prohibited use</h3>
+  <p>You agree not to upload content to, or use the Service for:</p>
+  <ul>
+    <li>Content you don't have the right to share, or that violates others' privacy or intellectual property rights.</li>
+    <li>Any child sexual abuse material, intimate images of people without their consent, or other illegal content. We will delete such content and may report it to the authorities.</li>
+    <li>Harassment, defamation, blackmail or spreading misinformation about anyone, including using a result to accuse them.</li>
+    <li>Automated or bulk use (bots, scripts), getting around daily limits, attacking or disrupting the Service, or reselling it.</li>
+  </ul>
+  <p>We may refuse any request, or restrict or end access at any time without notice.</p>
+
+  <h3>3. Your files</h3>
+  <p>You keep ownership of your files. By uploading, you give us a limited permission to process the file to provide the Service — including sending it to the providers listed in the Privacy Policy, reviewing it manually, and deleting it as described. You confirm you have the right to upload it.</p>
+
+  <h3>4. Third-party services</h3>
+  <p>The Service relies on third parties (such as Sightengine and hosting providers). The search buttons take you to Google or Bing, under their own terms. We aren't responsible for third-party services, their content or their availability.</p>
+
+  <h3>5. Availability and changes</h3>
+  <p>The Service is currently free and experimental. We may change, limit or stop it, or change daily limits, at any time. We don't guarantee it will always be available or error-free.</p>
+
+  <h3>6. No warranties</h3>
+  <p>The Service is provided <b>"as is" and "as available"</b>, without any express or implied warranties, including of accuracy, fitness for a particular purpose or non-infringement, to the fullest extent permitted by law.</p>
+
+  <h3>7. Limitation of liability</h3>
+  <p>To the fullest extent permitted by law, neither we nor our providers are liable for any direct, indirect, consequential or special damages, or loss of reputation, data or profits, arising from your use of or inability to use the Service, or from relying on any result or note. Nothing here limits liability that cannot legally be limited.</p>
+
+  <h3>8. Indemnity</h3>
+  <p>You agree to compensate and protect us against any claims or losses arising from content you upload, from your breach of these terms or the law, or from how you use the results.</p>
+
+  <h3>9. Governing law</h3>
+  <p>These terms are governed by the laws of the State of Kuwait, and the courts of the State of Kuwait have jurisdiction over any dispute arising from them.</p>
+
+  <h3>10. Changes to these terms</h3>
+  <p>We may update these terms and post the new version here with its date. Continuing to use the Service means you accept it.</p>
+
+  <h3>11. Contact and complaints</h3>
+  <p>For questions, to report content or a wrong result, or for any complaint: {{ contact|safe }}</p>
+  <p class="muted">If the Arabic and English versions differ, the Arabic version prevails.</p>
+{% endif %}
+</div>
+{% endblock %}

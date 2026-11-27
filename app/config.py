@@ -50,6 +50,7 @@ class Settings:
     admin_password: str     # password for the /admin page (user name: admin)
     user_id_secret: str     # secret used to turn phone numbers into anonymous IDs
     support_contact: str    # how users can reach a human, e.g. an email address
+    operator_name: str      # the person or business running the service (legal pages)
 
     daily_check_limit: int  # budget guard: max checks per day (Kuwait time)
     review_hours: int       # how long media is kept for manual review, then deleted
@@ -87,6 +88,7 @@ def settings() -> Settings:
         admin_password=_str("ADMIN_PASSWORD"),
         user_id_secret=_str("USER_ID_SECRET"),
         support_contact=_str("SUPPORT_CONTACT", ""),
+        operator_name=_str("OPERATOR_NAME", ""),
         daily_check_limit=_int("DAILY_CHECK_LIMIT", 150),
         review_hours=_int("REVIEW_HOURS", 24),
         max_media_mb=_int("MAX_MEDIA_MB", 16),
