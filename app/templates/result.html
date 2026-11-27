@@ -79,6 +79,8 @@
     {% endif %}
     <p style="margin-bottom:6px">{{ reason_text }}</p>
     {% if c2pa_text %}<p class="muted" style="margin-top:0">{{ c2pa_text }}</p>{% endif %}
+    {% if evidence %}<div class="muted" style="margin:6px 0">{% for e in evidence %}<div>{{ e }}</div>{% endfor %}
+      <div style="font-size:12px;color:var(--faint)">{{ t('ev_note') }}</div></div>{% endif %}
     <details class="faq" style="border-top:1px solid var(--line); margin-top:10px">
       <summary><span class="muted">{{ t('details_title') }}</span></summary>
       <table class="det">{% for k, v in details %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>

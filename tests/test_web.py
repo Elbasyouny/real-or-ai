@@ -1,3 +1,4 @@
+from PIL import Image
 """Tests for the website: upload -> check -> result page, limits, admin, stats, setup."""
 import os
 import re
@@ -389,3 +390,20 @@ def test_detector_plan_budget_is_enforced(client, jpeg, monkeypatch):
     assert r.status_code == 400 and "limit of free checks" in r.text
     page = client.get("/admin", auth=ADMIN).text
     assert "<b>15</b> / 20" in page and "0 photos or 0 videos" in page
+
+
+def test_metadata_evidence_on_result_page(client, tmp_path, monkeypatch):
+    from PIL.PngImagePlugin import PngInfo
+    from tests.test_meta import _jpeg_with_exif
+    set_scores(monkeypatch, 0.02, 0.01)
+    loc = upload(client, _jpeg_with_exif(tmp_path / "cam.jpg"), "image/jpeg").headers["location"]
+    page = client.get(loc + "?lang=en").text
+    assert "Likely a real photo" in page and "taken with: Apple iPhone 15 Pro" in page
+    assert "supporting evidence only" in page
+    # A Stable Diffusion PNG is Likely AI from metadata alone, even if the detector says real
+    p = tmp_path / "sd.png"
+    meta = PngInfo(); meta.add_text("parameters", "cat Steps: 20, Sampler: Euler a, Seed: 1")
+    Image.new("RGB", (64, 64)).save(p, pnginfo=meta)
+    page = client.get(upload(client, p, "image/png").headers["location"] + "?lang=en").text
+    assert "hidden details (metadata) name an AI tool: Stable Diffusion settings" in page
+    assert 'data-v="100"' in page

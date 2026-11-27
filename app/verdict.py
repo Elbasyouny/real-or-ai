@@ -4,6 +4,7 @@ Turn the raw signals into a verdict ('ai', 'real' or 'unclear') and a confidence
 
 Rules (thresholds are settings, so you can tune them without code changes):
   1. Content Credentials say AI was used            -> ai (high)
+  1b. The file's hidden details name an AI tool      -> ai (high)
   2. Detector failed                                -> unclear
   3. deepfake score >= AI_THRESHOLD                 -> ai (face swap)
   4. AI-generated score >= AI_THRESHOLD             -> ai
@@ -20,11 +21,14 @@ so "no sign" stops a little below that, at 0.4.
 from .config import settings
 
 
-def decide(c2pa_info: dict, scores: dict | None) -> tuple[str, str, str | None]:
+def decide(c2pa_info: dict, scores: dict | None,
+           meta: dict | None = None) -> tuple[str, str, str | None]:
     """Returns (verdict, reason_key, confidence). Reason keys match texts.REASONS."""
     s = settings()
     if c2pa_info.get("found") and c2pa_info.get("ai"):
         return "ai", "ai_c2pa", "high"
+    if meta and meta.get("ai_marker"):
+        return "ai", "ai_metadata", "high"
     if not scores:
         return "unclear", "failed", None
     ai, df = scores["ai"], scores["deepfake"]

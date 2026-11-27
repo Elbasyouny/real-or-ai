@@ -10,7 +10,7 @@ import json
 import logging
 from pathlib import Path
 
-from . import c2pa_check, db
+from . import c2pa_check, db, meta_check
 from .config import settings
 from .detector import QUOTA_CODES, get_detector
 from .verdict import decide
@@ -22,6 +22,7 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None) ->
     # `stage` lets the result page show live progress while we work
     db.update_request(request_id, stage="credentials")
     c2 = c2pa_check.read_credentials(path)
+    meta = meta_check.read_metadata(path, kind)  # our own free check (no API)
     scores, error, quota = None, None, False
     db.update_request(request_id, stage="detecting")
     try:
@@ -34,12 +35,13 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None) ->
         log.warning("Detector failed for request %s: %s", request_id, error)
 
     db.update_request(request_id, stage="deciding")
-    verdict, reason, confidence = decide(c2, scores)
+    verdict, reason, confidence = decide(c2, scores, meta)
     if quota and reason == "failed":
         reason = "busy"  # tell the user to come back tomorrow, not "we couldn't analyse"
     db.update_request(
         request_id,
-        status="done" if (scores or reason == "ai_c2pa") else "failed",
+        status="done" if (scores or reason in ("ai_c2pa", "ai_metadata")) else "failed",
+        meta=json.dumps(meta),
         verdict=verdict,
         reason=reason,
         confidence=confidence,

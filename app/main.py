@@ -33,7 +33,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from . import db, texts, worker
+from . import db, meta_check, texts, worker
 from .config import settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -254,7 +254,8 @@ def result(request: Request, token: str):
     if row["verdict"]:
         # The meter shows the strongest AI signal we found (Content Credentials saying
         # "AI" count as 100). It is a detector score, not a probability.
-        if row["reason"] == "ai_c2pa":
+        meta = json.loads(row["meta"]) if row["meta"] else {}
+        if row["reason"] in ("ai_c2pa", "ai_metadata"):
             ctx["meter"] = 100
         elif row["ai_score"] is not None:
             ctx["meter"] = round(max(row["ai_score"], row["deepfake_score"] or 0) * 100)
@@ -265,11 +266,22 @@ def result(request: Request, token: str):
             (texts.ui("d_c2pa", lang),
              texts.ui("c2pa_yes", lang, by=texts.MESSAGES["by"][lang].format(name=row["c2pa_by"]) if row["c2pa_by"] else "")
              if row["c2pa_found"] else texts.ui("c2pa_none", lang)),
+            (texts.ui("d_meta_ai", lang), meta.get("ai_marker") or texts.ui("none_found", lang)),
+            (texts.ui("d_camera", lang), meta.get("camera") or texts.ui("none_found", lang)),
+            (texts.ui("d_software", lang), meta.get("software") or texts.ui("none_found", lang)),
         ]
+        # Supporting evidence from the file's hidden details (never decides on its own)
+        evidence = []
+        if meta.get("camera"):
+            evidence.append(texts.ui("ev_camera", lang, camera=meta["camera"]))
+        if meta.get("software"):
+            evidence.append(texts.ui("ev_software", lang, software=meta["software"]))
+        if evidence and row["reason"] != "ai_metadata":
+            ctx["evidence"] = evidence
         ctx["verdict_text"] = texts.headline(row["verdict"], row["kind"], lang)
         if row["confidence"]:
             ctx["confidence_text"] = texts.CONFIDENCE[row["confidence"]][lang]
-        ctx["reason_text"] = texts.reason_text(row["reason"], lang, row["c2pa_by"])
+        ctx["reason_text"] = texts.reason_text(row["reason"], lang, row["c2pa_by"], meta.get("ai_marker"))
         if row["c2pa_found"] and row["reason"] != "ai_c2pa":
             ctx["c2pa_text"] = texts.c2pa_text(lang, row["c2pa_by"])
         # Reverse image search links (only while the file still exists)
@@ -489,6 +501,7 @@ def admin_home(request: Request):
     return render(request, "admin.html", "en", rows=db.recent_requests(100),
                   today=db.checks_today(), limit=settings().daily_check_limit,
                   usage=budget(), per_user_rows=db.per_user_today(),
+                  meta_text=lambda m: meta_check.short_text(json.loads(m)),
                   per_user=settings().per_user_daily_limit,
                   csrf=csrf_token(), verdicts=texts.VERDICTS)
 

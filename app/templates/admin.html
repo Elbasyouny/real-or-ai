@@ -50,6 +50,7 @@
             {% if r['confidence'] %} · confidence {{ r['confidence'] }}{% endif %}</td></tr>
         {% if r['frame_scores'] %}<tr><td class="muted">Frames</td><td>[AI, deepfake] per frame: {{ r['frame_scores'] }}</td></tr>{% endif %}
         <tr><td class="muted">C2PA</td><td>{{ r['c2pa'] }}</td></tr>
+        {% if r['meta'] %}<tr><td class="muted">Metadata</td><td>{{ meta_text(r['meta']) }}</td></tr>{% endif %}
         {% endif %}
         {% if r['error'] %}<tr><td class="muted">Error</td><td>{{ r['error'] }}</td></tr>{% endif %}
         {% if r['token'] %}<tr><td class="muted">User page</td><td><a href="/r/{{ r['token'] }}" target="_blank">open</a></td></tr>{% endif %}
