@@ -152,6 +152,28 @@ UI = {
         "en": "I agree to the Terms of Use and Privacy Policy, and understand my file is checked by third-party services, deleted within 24 hours, and that the result is an estimate that can be wrong.",
     },
     "terms": {"ar": "شروط الاستخدام", "en": "Terms of Use"},
+    "accept_title": {"ar": "قبل أن تبدأ", "en": "Before you start"},
+    "accept_1": {
+        "ar": "النتيجة تقدير آلي وقد تكون خاطئة. لا تعتمد عليها وحدها لاتهام أحد أو لاتخاذ قرارات مهمة.",
+        "en": "Results are automated estimates and can be wrong. Don't rely on them alone to accuse anyone or make important decisions.",
+    },
+    "accept_2": {
+        "ar": "يُرسل ملفك إلى خدمات فحص خارجية، وقد يراجعه فريقنا، ويُحذف خلال 24 ساعة.",
+        "en": "Your file is sent to third-party checking services, may be reviewed by our team, and is deleted within 24 hours.",
+    },
+    "accept_3": {
+        "ar": "ارفع فقط محتوى يحق لك مشاركته، ولا ترفع محتوى غير قانوني.",
+        "en": "Only upload content you have the right to share, and nothing illegal.",
+    },
+    "accept_check": {
+        "ar": "قرأت وأوافق على شروط الاستخدام وسياسة الخصوصية، وعمري 13 عاماً أو أكثر.",
+        "en": "I have read and agree to the Terms of Use and Privacy Policy, and I am 13 or older.",
+    },
+    "accept_button": {"ar": "أوافق ومتابعة", "en": "I agree, continue"},
+    "upload_note": {
+        "ar": "برفعك ملفاً فإنك تؤكد أن لديك الحق في مشاركته.",
+        "en": "By uploading, you confirm you have the right to share the file.",
+    },
     "delete_now": {"ar": "🗑️ احذف ملفي الآن", "en": "🗑️ Delete my file now"},
     "delete_help": {
         "ar": "يحذف الملف من خوادمنا فوراً. يبقى الحكم ظاهراً في هذا الرابط.",

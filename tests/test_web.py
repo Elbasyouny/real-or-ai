@@ -17,13 +17,14 @@ ADMIN = ("admin", "test-admin-pw")
 @pytest.fixture
 def client():
     with TestClient(app) as c:  # "with" runs start-up (creates the tables)
+        c.post("/accept", data={"agree": "1", "lang": "en"})
         yield c
 
 
-def upload(client, path, ctype, consent=True, lang="en"):
+def upload(client, path, ctype, lang="en"):
     with path.open("rb") as f:
         return client.post("/check", files={"file": (path.name, f, ctype)},
-                           data={"consent": "1" if consent else "", "lang": lang},
+                           data={"lang": lang},
                            follow_redirects=False)
 
 
@@ -80,7 +81,6 @@ def test_detector_failure_gives_unclear(client, jpeg, monkeypatch):
 
 
 def test_consent_and_file_type_and_size_rules(client, jpeg, tmp_path):
-    assert "tick the box" in upload(client, jpeg, "image/jpeg", consent=False).text
     pdf = tmp_path / "doc.pdf"
     pdf.write_bytes(b"%PDF-1.4")
     assert "only check photos" in upload(client, pdf, "application/pdf").text
@@ -129,8 +129,9 @@ def test_stats_and_csv(client, jpeg, monkeypatch):
     upload(client, jpeg, "image/jpeg")
     upload(client, jpeg, "image/jpeg")
     other = TestClient(app)
+    other.post("/accept", data={"agree": "1"})
     with jpeg.open("rb") as f:
-        other.post("/check", files={"file": ("p.jpg", f, "image/jpeg")}, data={"consent": "1"})
+        other.post("/check", files={"file": ("p.jpg", f, "image/jpeg")}, data={"lang": "en"})
     t = db.totals()
     assert (t["checks"], t["users_with_checks"], t["repeat_users"]) == (3, 2, 1)
     day = db.daily_stats()[0]
@@ -268,7 +269,7 @@ def test_terms_and_privacy_pages(client, monkeypatch):
     assert "Test &lt;Co&gt;" in page and "[operator name" not in page
     # Footer and upload form link to both pages
     home = client.get("/?lang=en").text
-    assert 'href="/terms"' in home and "I agree to the Terms of Use" in home
+    assert 'href="/terms"' in home and "By uploading, you confirm" in home
 
 
 def test_user_can_delete_file_now(client, jpeg, monkeypatch):
@@ -284,3 +285,25 @@ def test_user_can_delete_file_now(client, jpeg, monkeypatch):
     assert not any(settings().media_dir.iterdir())
     assert db.recent_requests()[0]["verdict"] == "real"  # anonymous log kept
     assert client.post("/r/nope/delete").status_code == 404
+
+
+def test_must_accept_terms_before_using(jpeg):
+    with TestClient(app) as fresh:
+        home = fresh.get("/?lang=en").text
+        assert "Before you start" in home and 'action="/accept"' in home and 'action="/check"' not in home
+        # Uploading without accepting is refused by the server
+        with jpeg.open("rb") as f:
+            r = fresh.post("/check", files={"file": ("p.jpg", f, "image/jpeg")}, data={"lang": "en"},
+                           follow_redirects=False)
+        assert r.status_code == 303 and db.totals()["checks"] == 0
+        # Submitting without ticking the box is refused too
+        assert fresh.post("/accept", data={"lang": "en"}).status_code == 400
+        # After agreeing: upload page, and the acceptance is recorded with its version
+        r = fresh.post("/accept", data={"agree": "1", "lang": "en"}, follow_redirects=False)
+        assert r.status_code == 303
+        assert 'action="/check"' in fresh.get("/?lang=en").text
+        with db.connect() as c:
+            row = c.execute("SELECT accepted_at, accepted_version FROM users").fetchone()
+        assert row["accepted_at"] and row["accepted_version"] == "2026-11-27"
+        # Arabic version of the gate
+        assert "قبل أن تبدأ" in TestClient(app).get("/?lang=ar").text

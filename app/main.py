@@ -125,20 +125,49 @@ def media_kind(upload: UploadFile) -> tuple[str | None, str]:
 
 # ---------- public pages ----------
 
+# Date of the current Terms of Use / Privacy Policy. Changing it makes every
+# visitor accept again (their "accepted" cookie no longer matches).
+LEGAL_UPDATED = "2026-11-27"
+
+
+def has_accepted(request: Request) -> bool:
+    return request.cookies.get("accepted") == LEGAL_UPDATED
+
+
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
     lang = get_lang(request)
     uid, new = get_uid(request)
+    if not has_accepted(request):
+        return render(request, "accept.html", lang, uid, new)
     return render(request, "index.html", lang, uid, new, recent=db.user_recent(uid))
+
+
+@app.post("/accept")
+def accept(request: Request, lang: str = Form("en"), agree: str = Form("")):
+    """Record that this visitor accepted the current Terms and Privacy Policy."""
+    lang = lang if lang in ("ar", "en") else "en"
+    uid, new = get_uid(request)
+    if not agree:
+        return render(request, "accept.html", lang, uid, new, status_code=400,
+                      error=texts.ui("need_consent", lang))
+    db.touch_user(uid, lang)
+    db.record_acceptance(uid, LEGAL_UPDATED)
+    resp = RedirectResponse(f"/?lang={lang}", status_code=303)
+    resp.set_cookie("accepted", LEGAL_UPDATED, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
+    if new:
+        resp.set_cookie("uid", uid, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
+    return resp
 
 
 @app.post("/check")
 async def check(request: Request, background: BackgroundTasks,
-                file: UploadFile | None = File(None), consent: str = Form(""),
-                lang: str = Form("en")):
+                file: UploadFile | None = File(None), lang: str = Form("en")):
     lang = lang if lang in ("ar", "en") else "en"
     uid, new = get_uid(request)
     s = settings()
+    if not has_accepted(request):  # enforced on the server, not just in the page
+        return RedirectResponse(f"/?lang={lang}", status_code=303)
 
     def error(key: str, **kw):
         return render(request, "index.html", lang, uid, new, status_code=400,
@@ -146,8 +175,6 @@ async def check(request: Request, background: BackgroundTasks,
 
     if not file or not file.filename:
         return error("need_file")
-    if not consent:
-        return error("need_consent")
     kind, ext = media_kind(file)
     db.touch_user(uid, lang)
     if kind is None:
@@ -251,9 +278,6 @@ def delete_my_file(token: str, lang: str = Form("en")):
     worker.delete_media(row["id"])
     return RedirectResponse(f"/r/{token}?lang={lang if lang in ('ar', 'en') else 'en'}&deleted=1",
                             status_code=303)
-
-
-LEGAL_UPDATED = "2026-11-27"
 
 
 @app.get("/privacy", response_class=HTMLResponse)

@@ -10,10 +10,7 @@
   <p style="margin-top:0"><strong>{{ t('choose') }}</strong></p>
   <input type="file" name="file" accept="image/*,video/*" required>
   <p class="muted">{{ t('limits', mb=max_mb) }}</p>
-  <label class="check">
-    <input type="checkbox" name="consent" value="1" required>
-    <span>{{ t('consent') }} <a href="/terms">{{ t('terms') }}</a> · <a href="/privacy">{{ t('privacy') }}</a></span>
-  </label>
+  <p class="muted">{{ t('upload_note') }} <a href="/terms">{{ t('terms') }}</a> · <a href="/privacy">{{ t('privacy') }}</a></p>
   <button class="btn wide" type="submit">{{ t('submit') }}</button>
 </form>
 

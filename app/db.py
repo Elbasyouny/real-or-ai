@@ -87,6 +87,7 @@ def connect():
 # Columns added after the first version. init() adds them to an existing database.
 NEW_COLUMNS = {
     "requests": {"confidence": "TEXT", "frame_scores": "TEXT"},
+    "users": {"accepted_at": "TEXT", "accepted_version": "TEXT"},
 }
 
 
@@ -129,6 +130,13 @@ def touch_user(user_id: str, lang: str | None) -> tuple[sqlite3.Row, bool]:
             )
         row = c.execute("SELECT * FROM users WHERE user_id=?", (user_id,)).fetchone()
     return row, is_new
+
+
+def record_acceptance(user_id: str, version: str) -> None:
+    """Keep proof that this (anonymous) visitor accepted the Terms/Privacy version."""
+    with connect() as c:
+        c.execute("UPDATE users SET accepted_at=?, accepted_version=? WHERE user_id=?",
+                  (now_utc().isoformat(), version, user_id))
 
 
 def set_opt_out(user_id: str, value: bool) -> None:

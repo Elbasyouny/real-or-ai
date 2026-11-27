@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<p>{{ t('tagline') }}</p>
+{% if error %}<div class="error">{{ error }}</div>{% endif %}
+<form class="card" method="post" action="/accept">
+  <input type="hidden" name="lang" value="{{ lang }}">
+  <h2 style="margin-top:0">{{ t('accept_title') }}</h2>
+  <ul style="padding-inline-start:20px">
+    <li>{{ t('accept_1') }}</li>
+    <li>{{ t('accept_2') }}</li>
+    <li>{{ t('accept_3') }}</li>
+  </ul>
+  <p><a href="/terms" target="_blank">{{ t('terms') }}</a> · <a href="/privacy" target="_blank">{{ t('privacy') }}</a></p>
+  <label class="check">
+    <input type="checkbox" name="agree" value="1" required>
+    <span>{{ t('accept_check') }}</span>
+  </label>
+  <button class="btn wide" type="submit">{{ t('accept_button') }}</button>
+</form>
+{% endblock %}

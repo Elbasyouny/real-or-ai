@@ -18,6 +18,7 @@ def env(tmp_path, monkeypatch):
         "ADMIN_PASSWORD": "test-admin-pw",
         "USER_ID_SECRET": "test-secret",
         "SUPPORT_CONTACT": "help@example.com",
+        "OPERATOR_NAME": "",
         "DAILY_CHECK_LIMIT": "150",
         "REVIEW_HOURS": "24",
         "MAX_MEDIA_MB": "5",
