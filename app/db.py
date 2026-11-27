@@ -92,6 +92,16 @@ CREATE TABLE IF NOT EXISTS engine_results (
     error       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_engine_results_req ON engine_results(request_id);
+-- private tester links: the owner invites someone to try every engine for a short time
+CREATE TABLE IF NOT EXISTS testers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    token       TEXT NOT NULL UNIQUE,
+    name        TEXT,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    max_checks  INTEGER NOT NULL,
+    revoked     INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_requests_day ON requests(day);
 CREATE INDEX IF NOT EXISTS idx_requests_user ON requests(user_id);
 """
@@ -123,7 +133,7 @@ def connect():
 # Columns added after the first version. init() adds them to an existing database.
 NEW_COLUMNS = {
     "requests": {"confidence": "TEXT", "frame_scores": "TEXT", "stage": "TEXT",
-                 "meta": "TEXT"},
+                 "meta": "TEXT", "tester_id": "INTEGER"},
     "users": {"accepted_at": "TEXT", "accepted_version": "TEXT"},
 }
 
@@ -445,3 +455,50 @@ def engine_results_for(request_ids: list[int]) -> dict[int, list]:
                              "ORDER BY number, id", list(request_ids)):
             out.setdefault(row["request_id"], []).append(row)
     return out
+
+
+# ---------- tester links ----------
+
+def add_tester(name: str, hours: int, max_checks: int) -> str:
+    import secrets
+    token = secrets.token_urlsafe(16)
+    now = now_utc()
+    with connect() as c:
+        c.execute("INSERT INTO testers(token, name, created_at, expires_at, max_checks) VALUES (?,?,?,?,?)",
+                  (token, name or None, now.isoformat(), (now + timedelta(hours=hours)).isoformat(), max_checks))
+    return token
+
+
+def tester_checks_used(tester_id: int) -> int:
+    with connect() as c:
+        return c.execute("SELECT COUNT(*) FROM requests WHERE tester_id=? AND status IN ('processing','done')",
+                         (tester_id,)).fetchone()[0]
+
+
+def active_tester(token: str) -> dict | None:
+    """The tester link if it is still valid (not expired, not revoked, checks left), else None."""
+    if not token:
+        return None
+    with connect() as c:
+        row = c.execute("SELECT * FROM testers WHERE token=?", (token,)).fetchone()
+    if not row or row["revoked"] or datetime.fromisoformat(row["expires_at"]) <= now_utc():
+        return None
+    left = row["max_checks"] - tester_checks_used(row["id"])
+    return {**dict(row), "left": left} if left > 0 else None
+
+
+def list_testers() -> list[dict]:
+    with connect() as c:
+        rows = c.execute("SELECT * FROM testers ORDER BY id DESC LIMIT 20").fetchall()
+    now = now_utc()
+    out = []
+    for r in rows:
+        used = tester_checks_used(r["id"])
+        live = not r["revoked"] and datetime.fromisoformat(r["expires_at"]) > now and used < r["max_checks"]
+        out.append({**dict(r), "used": used, "live": live})
+    return out
+
+
+def revoke_tester(tester_id: int) -> None:
+    with connect() as c:
+        c.execute("UPDATE testers SET revoked=1 WHERE id=?", (tester_id,))

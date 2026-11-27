@@ -443,3 +443,63 @@ def test_admin_engines_page_lists_every_engine(client):
     assert s.pangram_api_key == "pg-1" and s.pangram_kinds == {"image", "video"} and s.pangram_daily_limit == 5
     assert s.vosco_api_key == "" and s.vosco_kinds == {"audio"}
     assert s.sapling_api_key == "sap-1" and s.sapling_kinds == {"text"}
+
+
+# ---------- private tester links ----------
+
+def _real_mode_with_owner_only_engine(monkeypatch):
+    for k, v in {"DETECTOR": "sightengine", "SIGHTENGINE_API_USER": "u", "SIGHTENGINE_API_SECRET": "s",
+                 "AIORNOT_API_KEY": "a", "AIORNOT_KINDS": "image,video,audio,text"}.items():
+        monkeypatch.setenv(k, v)
+    settings.cache_clear()
+
+
+def test_tester_link_gives_every_engine_then_switches_off(client, monkeypatch, tmp_path):
+    _real_mode_with_owner_only_engine(monkeypatch)
+    runs = []
+    monkeypatch.setattr("app.worker.process", lambda rid, path, kind, phone=None, admin=False: runs.append((kind, admin)))
+    token = db.add_tester("brother", hours=24, max_checks=2)
+
+    brother = TestClient(app)
+    brother.post("/accept", data={"agree": "1", "lang": "en"})
+    assert 'class="soon"' in brother.get("/?lang=en").text            # before: voice/text are "soon"
+    r = brother.get(f"/t/{token}", follow_redirects=False)
+    assert r.status_code == 303
+    home = brother.get("/?lang=en").text
+    assert "Tester mode" in home and "AI or Not" in home and "2 test checks left" in home
+    assert 'class="soon"' not in home                                # every tab works for the tester
+    for _ in range(2):
+        assert brother.post("/check", data={"text": TEXT, "lang": "en"}, follow_redirects=False).status_code == 303
+    assert runs == [("text", True), ("text", True)]                  # checked with every engine
+    assert db.recent_requests()[0]["status"] == "processing"
+    with db.connect() as c:
+        c.execute("UPDATE requests SET status='done'")
+    # Checks used up: back to a normal visitor (Sightengine only; no text engine)
+    home = brother.get("/?lang=en").text
+    assert "Tester mode" not in home and 'class="soon"' in home
+    assert brother.post("/check", data={"text": TEXT, "lang": "en"}).status_code == 400
+
+
+def test_tester_link_expiry_and_turn_off(client):
+    token = db.add_tester("x", hours=1, max_checks=5)
+    with db.connect() as c:
+        c.execute("UPDATE testers SET expires_at='2000-01-01T00:00:00+00:00'")
+    r = TestClient(app).get(f"/t/{token}?lang=en")
+    assert r.status_code == 410 and "expired" in r.text
+    token2 = db.add_tester("y", hours=24, max_checks=5)
+    assert db.active_tester(token2)
+    page = client.get("/admin", auth=ADMIN).text
+    assert f"/t/{token2}" in page and "active" in page
+    tid = db.list_testers()[0]["id"]
+    csrf = page.split('name="csrf" value="')[1].split('"')[0]
+    client.post(f"/admin/testers/{tid}/revoke", auth=ADMIN, data={"csrf": csrf})
+    assert db.active_tester(token2) is None
+
+
+def test_admin_creates_a_tester_link(client):
+    page = client.get("/admin", auth=ADMIN).text
+    csrf = page.split('name="csrf" value="')[1].split('"')[0]
+    assert client.post("/admin/testers", auth=ADMIN, data={"csrf": "bad"}).status_code == 403
+    client.post("/admin/testers", auth=ADMIN, data={"csrf": csrf, "name": "my brother", "hours": "48", "checks": "15"})
+    t = db.list_testers()[0]
+    assert (t["name"], t["max_checks"], t["live"]) == ("my brother", 15, True)

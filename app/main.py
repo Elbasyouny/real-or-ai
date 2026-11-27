@@ -154,12 +154,32 @@ def is_admin(request: Request) -> bool:
                 and secrets.compare_digest(cookie, admin_session_value()))
 
 
+TESTER_COOKIE = "tester"
+
+
+def current_tester(request: Request) -> dict | None:
+    """A valid private tester link opened in this browser (every engine, for a short time)."""
+    return db.active_tester(request.cookies.get(TESTER_COOKIE, ""))
+
+
+def kuwait_time(iso: str) -> str:
+    from datetime import datetime
+    return datetime.fromisoformat(iso).astimezone(db.KUWAIT).strftime("%Y-%m-%d %H:%M")
+
+
 def quota_ctx(request: Request, uid: str) -> dict:
     admin_user = is_admin(request)
+    tester = None if admin_user else current_tester(request)
+    full = admin_user or tester is not None
     s = settings()
-    return {"left": free_left(uid), "free_total": s.free_checks, "is_admin": admin_user,
-            "avail": engines.available_kinds(admin_user), "text_min": s.text_min_chars,
-            "text_max": s.text_max_chars, "audio_sec": s.audio_seconds}
+    ctx = {"left": tester["left"] if tester else free_left(uid), "free_total": s.free_checks,
+           "is_admin": admin_user, "avail": engines.available_kinds(full), "text_min": s.text_min_chars,
+           "text_max": s.text_max_chars, "audio_sec": s.audio_seconds}
+    if tester:
+        extra = sorted({e.vendor for e in engines.all_engines() if not e.public})
+        ctx["tester"] = {"left": tester["left"], "until": kuwait_time(tester["expires_at"]),
+                         "vendors": ", ".join(extra)}
+    return ctx
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -222,16 +242,18 @@ async def check(request: Request, background: BackgroundTasks,
         if len(text) > s.text_max_chars:
             return error("text_too_long", tab="text", text_value=text[:s.text_max_chars], n=s.text_max_chars)
     admin_user = is_admin(request)
-    if not engines.for_check(kind, admin_user):  # e.g. voice before a voice engine is connected
+    tester = None if admin_user else current_tester(request)
+    full = admin_user or tester is not None  # the owner and invited testers get every engine
+    if not engines.for_check(kind, full):  # e.g. voice before a voice engine is connected
         db.add_request(uid, kind, "unavailable")
         return error("kind_unavailable", tab={"audio": "audio", "text": "text"}.get(kind, "media"))
-    if not admin_user and free_left(uid) <= 0:
+    if not full and free_left(uid) <= 0:
         db.add_request(uid, kind, "limited")
         return RedirectResponse(f"/pricing?lang={lang}", status_code=303)
     # Animated GIF/WebP are checked on several frames, so budget them like a video
     cost_kind = "video" if ext in (".gif", ".webp") else kind
     if db.checks_today() >= s.daily_check_limit or not any(
-            e.allows(cost_kind) for e in engines.for_check(kind, admin_user)):
+            e.allows(cost_kind) for e in engines.for_check(kind, full)):
         db.add_request(uid, kind, "limited")
         return error("limit")
 
@@ -255,7 +277,9 @@ async def check(request: Request, background: BackgroundTasks,
             return error("too_big", mb=s.max_media_mb)
 
     request_id = db.add_request(uid, kind, "processing", token=token)
-    background.add_task(worker.process, request_id, path, kind, None, admin_user)
+    if tester:
+        db.update_request(request_id, tester_id=tester["id"])
+    background.add_task(worker.process, request_id, path, kind, None, full)
     resp = RedirectResponse(f"/r/{token}", status_code=303)
     if new:
         resp.set_cookie("uid", uid, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
@@ -365,6 +389,19 @@ def engine_panel(row, lang: str) -> dict:
     summary = texts.ui("engines_summary", lang, n=len(labels), ai=labels.count("ai"),
                        real=labels.count("real"), unsure=labels.count("unclear"))
     return {"engines": items, "engines_summary": summary}
+
+
+@app.get("/t/{token}")
+def open_tester_link(request: Request, token: str):
+    """A private tester link: remember it in this browser, then show the normal site."""
+    tester = db.active_tester(token)
+    lang = get_lang(request)
+    if not tester:
+        return render(request, "index.html", lang, status_code=410, error=texts.ui("tester_expired", lang),
+                      recent=[], **quota_ctx(request, get_uid(request)[0]))
+    resp = RedirectResponse(f"/?lang={lang}", status_code=303)
+    resp.set_cookie(TESTER_COOKIE, token, max_age=3600 * 24 * 14, httponly=True, samesite="lax")
+    return resp
 
 
 @app.get("/api/status/{token}")
@@ -607,8 +644,26 @@ def admin_home(request: Request):
                   meta_text=lambda m: meta_check.short_text(json.loads(m)),
                   free_checks=settings().free_checks, excerpts=excerpts,
                   engine_rows=db.engine_results_for([r["id"] for r in rows]), vendors=VENDORS,
-                  engines_on=engines.all_engines(),
+                  engines_on=engines.all_engines(), testers=db.list_testers(),
+                  base=public_base(request), kuwait_time=kuwait_time,
                   csrf=csrf_token(), verdicts=texts.VERDICTS)
+
+
+@app.post("/admin/testers", dependencies=[Depends(admin)])
+def admin_add_tester(name: str = Form(""), hours: int = Form(24), checks: int = Form(10),
+                     csrf: str = Form("")):
+    if not secrets.compare_digest(csrf, csrf_token()):
+        raise HTTPException(403, "Bad form token")
+    db.add_tester(name.strip()[:60], max(1, min(hours, 24 * 14)), max(1, min(checks, 100)))
+    return RedirectResponse("/admin#testers", status_code=303)
+
+
+@app.post("/admin/testers/{tester_id}/revoke", dependencies=[Depends(admin)])
+def admin_revoke_tester(tester_id: int, csrf: str = Form("")):
+    if not secrets.compare_digest(csrf, csrf_token()):
+        raise HTTPException(403, "Bad form token")
+    db.revoke_tester(tester_id)
+    return RedirectResponse("/admin#testers", status_code=303)
 
 
 @app.get("/admin/engines", response_class=HTMLResponse, dependencies=[Depends(admin)])

@@ -23,6 +23,33 @@
   </ul>
   {% else %}<p class="muted">No engine has an API key yet. <a href="/admin/engines">Add one</a>.</p>{% endif %}
 </div>
+
+<div class="card" id="testers">
+  <strong>🧪 Tester links</strong>
+  <p class="muted" style="margin:4px 0 8px">A private link that lets one person try the site with <b>every</b> engine for a short time.
+    Their page names the extra companies their files go to. It switches itself off when time or checks run out.
+    The extra engines' terms (AI or Not Pro, Pangram, Sapling) are for your own use: one family member helping you
+    test is a gray area, so keep it small and short, and use the permission emails for anything bigger.</p>
+  <form method="post" action="/admin/testers" style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;align-items:end">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Who (only you see this)<br><input name="name" placeholder="e.g. my brother" style="width:100%;padding:8px"></label>
+    <label>Hours<br><input name="hours" type="number" value="24" min="1" style="width:100%;padding:8px"></label>
+    <label>Checks<br><input name="checks" type="number" value="10" min="1" style="width:100%;padding:8px"></label>
+    <button class="btn" type="submit" style="grid-column:1/-1;padding:10px">Create link</button>
+  </form>
+  {% if testers %}
+  <ul class="list" style="margin-top:10px">
+    {% for x in testers %}
+    <li>{{ x['name'] or 'tester' }} · {{ x['used'] }} / {{ x['max_checks'] }} checks · until {{ kuwait_time(x['expires_at']) }} ·
+      {% if x['live'] %}<span class="v-real">active</span>
+        <div style="margin:6px 0"><input readonly value="{{ base }}/t/{{ x['token'] }}" style="width:100%;padding:8px" onclick="this.select()"></div>
+        <form method="post" action="/admin/testers/{{ x['id'] }}/revoke" style="display:inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger small" type="submit">Turn off now</button></form>
+      {% else %}<span class="muted">off</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
 <div class="card">
   <strong>💰 Would people pay? (no one is charged)</strong>
   <table class="kv" style="margin-top:8px">

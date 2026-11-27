@@ -437,6 +437,19 @@ UI = {
         "en": "Each engine is a separate AI-detection service; we don't show their names during the beta. The percentage is the engine's signal strength, not a guaranteed probability.",
     },
     "step_engine": {"ar": "المحرك {i} من {n}", "en": "Engine {i} of {n}"},
+    "tester_title": {"ar": "🧪 وضع التجربة", "en": "🧪 Tester mode"},
+    "tester_note": {
+        "ar": "دعاك صاحب الموقع لتجربته بكل المحركات، ومنها خدمات لم تُضف بعد إلى سياسة الخصوصية: {vendors}. "
+              "تصلها فقط الملفات أو النصوص التي تفحصها هنا، وتُحذف من موقعنا خلال 24 ساعة.",
+        "en": "The site owner invited you to try it with every engine, including services not yet listed in our "
+              "Privacy Policy: {vendors}. They only receive what you check here, and it's deleted from our site within 24 hours.",
+    },
+    "tester_left": {"ar": "متبقٍ لك {left} فحوصات تجريبية · ينتهي {until} (بتوقيت الكويت)",
+                    "en": "{left} test checks left · ends {until} (Kuwait time)"},
+    "tester_expired": {
+        "ar": "انتهت صلاحية رابط التجربة هذا. يمكنك استخدام الموقع كالمعتاد.",
+        "en": "This tester link has expired. You can still use the site as usual.",
+    },
     "step_read_text": {"ar": "قراءة النص", "en": "Reading the text"},
     "ev_ai_voice": {
         "ar": "قد يحتوي صوت الفيديو على صوت مُولّد بالذكاء الاصطناعي (مؤشر {pct}%).",

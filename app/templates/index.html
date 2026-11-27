@@ -61,6 +61,13 @@
 </section>
 
 {% if error %}<div class="error" style="margin-top:16px">{{ error }}</div>{% endif %}
+{% if tester %}
+<div class="card" style="border-color:rgba(124,92,255,.6)">
+  <strong>{{ t('tester_title') }}</strong>
+  <p class="muted" style="margin:6px 0">{{ t('tester_note', vendors=tester['vendors'] or '–') }}</p>
+  <p style="margin:0"><b>{{ t('tester_left', left=tester['left'], until=tester['until']) }}</b></p>
+</div>
+{% endif %}
 
 <div class="tabs" id="tabs" role="tablist">
   <button type="button" role="tab" data-tab="media" class="on">📷 {{ t('tab_media') }}</button>
@@ -110,7 +117,7 @@
 <div class="soonbox" id="soonbox">🛠️ {{ t('kind_unavailable') }}</div>
 
 <p class="muted" style="text-align:center;margin:10px 0 0">
-  {% if is_admin %}👑 {{ t('admin_unlimited') }}{% else %}
+  {% if is_admin %}👑 {{ t('admin_unlimited') }}{% elif tester %}🧪 {{ t('tester_left', left=tester['left'], until=tester['until']) }}{% else %}
   <span class="quota">{% for i in range(free_total) %}<i class="{{ 'on' if i < left }}"></i>{% endfor %}</span>
   {{ t('free_left', left=left, total=free_total) }}{% endif %}</p>
 {% else %}
