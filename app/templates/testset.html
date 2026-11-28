@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block head %}{% if progress['running'] %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block style %}
+  main { max-width:900px; }
+  table.score { width:100%; border-collapse:collapse; font-size:14px; }
+  table.score th, table.score td { padding:6px 6px; border-top:1px solid var(--line); text-align:center; }
+  table.score th:first-child, table.score td:first-child { text-align:start; }
+  table.score tr.site td { font-weight:700; }
+  .chip { display:inline-block; font-size:12px; padding:2px 8px; border-radius:99px; margin:2px 4px 2px 0;
+    background:var(--card2); border:1px solid var(--line); }
+  .ok { border-color:rgba(47,211,160,.6); color:var(--real); }
+  .bad { border-color:rgba(255,90,110,.6); color:var(--ai); }
+  .meh { border-color:rgba(255,181,71,.6); color:var(--unclear); }
+  .item { display:grid; grid-template-columns:110px 1fr; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
+  .item img, .item video { width:100%; border-radius:8px; background:#000; }
+  .thumb { font-size:34px; text-align:center; }
+  input[type=text], select, textarea { width:100%; padding:9px; border-radius:10px; border:1px solid var(--line);
+    background:var(--bg); color:var(--ink); font-family:inherit; font-size:15px; }
+  @media (max-width:600px) { .item { grid-template-columns:1fr; } }
+{% endblock %}
+{% block content %}
+<h2>🎯 Test set &amp; scoreboard</h2>
+<p><a href="/admin">← Back to checks</a> · <a href="/admin/engines">Engines</a></p>
+{% if msg == 'added' %}<div class="card">✅ Added to the test set.</div>{% endif %}
+{% if msg == 'running' or progress['running'] %}<div class="card">⏳ Running the engines: {{ progress['done'] }} / {{ progress['total'] }} done. This page refreshes by itself.</div>{% endif %}
+{% if msg == 'permission' %}<div class="error">Tick the box saying you may keep this file.</div>{% endif %}
+{% if msg == 'type' %}<div class="error">That file type isn't supported.</div>{% endif %}
+{% if msg == 'empty' %}<div class="error">Choose a file or paste a text.</div>{% endif %}
+
+<div class="card">
+  <strong>How this works</strong>
+  <p class="muted" style="margin:6px 0 0">Add examples where you <b>know the true answer</b>. Every engine checks them, and the
+  scoreboard shows how often each one is right. Once each type has about 10 examples, the site can start trusting the
+  better engines more. With fewer examples the numbers are mostly luck.</p>
+</div>
+
+<div class="card">
+  <strong>Scoreboard</strong>
+  {% if not board %}<p class="muted">No examples yet. Add some below, or add past checks from the <a href="/admin">checks page</a>.</p>{% endif %}
+  {% for kind, lines in board.items() %}
+  <h3 style="margin:14px 0 4px">{{ kind_names[kind] }}</h3>
+  <table class="score">
+    <tr><th></th><th>AI caught</th><th>AI missed</th><th>Real correct</th><th>False alarm</th><th>Not sure</th><th>Right</th></tr>
+    {% for name, c, acc in lines %}
+    <tr class="{{ 'site' if name.startswith('Site') }}"><td>{{ name }}</td>
+      <td>{{ c['caught'] }} / {{ c['ai_items'] }}</td><td>{{ c['missed'] }}</td>
+      <td>{{ c['correct'] }} / {{ c['real_items'] }}</td><td>{{ c['false_alarm'] }}</td>
+      <td>{{ c['unsure'] }}</td><td>{{ (acc|string) + '%' if acc is not none else '–' }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endfor %}
+  <p class="muted" style="font-size:13px;margin-bottom:0">"Right" = caught + real correct, out of the examples it answered.
+  "Not sure" counts as not right. Partly-AI examples count as AI.</p>
+</div>
+
+<div class="card">
+  <strong>Run the engines on examples that haven't been checked yet</strong>
+  {% if est['pairs'] %}
+  <p class="muted" style="margin:6px 0">{{ est['pairs'] }} checks to run:
+    {% for v, n in est['calls'].items() %}{{ v }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}.<br>
+    Cost: about <b>${{ '%.2f'|format(est['pangram_usd']) }}</b> of Pangram credit{% if est['sightengine_ops'] %},
+    {{ est['sightengine_ops'] }} Sightengine operations (free plan){% endif %}, plus a little of AI or Not's monthly credit.
+    Sapling and Vosco are free.</p>
+  <form method="post" action="/admin/testset/run"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" type="submit" {{ 'disabled' if progress['running'] }}>▶️ Run {{ est['pairs'] }} checks</button></form>
+  {% else %}<p class="muted" style="margin:6px 0 0">Everything has been checked by every connected engine.</p>{% endif %}
+</div>
+
+<form class="card" method="post" action="/admin/testset/add" enctype="multipart/form-data">
+  <strong>➕ Add an example</strong>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p style="margin:10px 0 4px">A photo, video or voice note…</p>
+  <input type="file" name="file" accept="image/*,video/*,audio/*">
+  <p style="margin:10px 0 4px">…or paste a text</p>
+  <textarea name="text" rows="4" placeholder="Paste a text (at least 250 characters)"></textarea>
+  <p style="margin:10px 0 4px">The TRUE answer</p>
+  <select name="truth" required>
+    <option value="">— choose —</option>
+    {% for k, name in truths.items() %}<option value="{{ k }}">{{ name }}</option>{% endfor %}
+  </select>
+  <p style="margin:10px 0 4px">Type (helps compare, e.g. "screenshot", "AI room redesign")</p>
+  <input type="text" name="category" list="cats">
+  <datalist id="cats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+  <p style="margin:10px 0 4px">Note (where it came from, how you know)</p>
+  <input type="text" name="note">
+  <label style="display:flex;gap:8px;margin:10px 0"><input type="checkbox" name="permission">
+    <span class="muted">This is mine, or its owner agreed I can keep it. Test-set files are kept until you delete them.</span></label>
+  <button class="btn" type="submit">Add</button>
+</form>
+
+<div class="card">
+  <strong>Examples ({{ items|length }})</strong>
+  {% for it in items %}
+  <div class="item">
+    <div>
+      {% if it['kind'] == 'image' %}<img src="/admin/testset/{{ it['id'] }}/file" alt="" loading="lazy">
+      {% elif it['kind'] == 'video' %}<video src="/admin/testset/{{ it['id'] }}/file" controls preload="none"></video>
+      {% elif it['kind'] == 'audio' %}<div class="thumb">🎙️</div><audio src="/admin/testset/{{ it['id'] }}/file" controls preload="none" style="width:100%"></audio>
+      {% else %}<div class="thumb">📝</div>{% endif %}
+    </div>
+    <div>
+      <b>#{{ it['id'] }} · truth: {{ truths[it['truth']] }}</b>{% if it['category'] %} · {{ it['category'] }}{% endif %}
+      {% if it['from_request'] %}<span class="muted"> · from check #{{ it['from_request'] }}</span>{% endif %}
+      {% if it['note'] %}<div class="muted">{{ it['note'] }}</div>{% endif %}
+      {% if it['excerpt'] %}<div class="muted" style="font-size:13px">“{{ it['excerpt'] }}…”</div>{% endif %}
+      <div style="margin-top:6px">
+        {% for a in it['answers'] %}
+          {% set o = outcome(it['truth'], a['label'] if a['status'] == 'ok' else none) %}
+          <span class="chip {{ 'ok' if o in ('caught','correct') else 'bad' if o in ('missed','false_alarm') else 'meh' }}">
+            E{{ a['number'] }} {{ vendors.get(a['engine'], a['engine']) }}:
+            {% if a['status'] == 'ok' %}{{ (a['ai_score'] * 100)|round|int }}% {{ a['label'] }}{% else %}{{ a['status'] }}{% endif %}</span>
+        {% endfor %}
+        {% if it['site'] %}<span class="chip {{ 'ok' if it['site_outcome'] in ('caught','correct') else 'bad' if it['site_outcome'] in ('missed','false_alarm') else 'meh' }}"><b>Site: {{ it['site'] }}</b></span>{% endif %}
+      </div>
+      <form method="post" action="/admin/testset/{{ it['id'] }}/delete" style="margin-top:6px">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger small" type="submit">Delete</button></form>
+    </div>
+  </div>
+  {% else %}<p class="muted">None yet.</p>{% endfor %}
+</div>
+{% endblock %}

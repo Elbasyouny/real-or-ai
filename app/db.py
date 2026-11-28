@@ -92,6 +92,32 @@ CREATE TABLE IF NOT EXISTS engine_results (
     error       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_engine_results_req ON engine_results(request_id);
+-- the test set: files/texts whose true answer we know, to measure each engine
+CREATE TABLE IF NOT EXISTS testset (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at   TEXT NOT NULL,
+    kind         TEXT NOT NULL,        -- image / video / audio / text
+    truth        TEXT NOT NULL,        -- ai / partly_ai / real
+    category     TEXT,
+    note         TEXT,
+    path         TEXT NOT NULL,        -- copy kept in DATA_DIR/testset (not auto-deleted)
+    info         TEXT,                 -- JSON: Content Credentials + metadata, read when added
+    from_request INTEGER               -- the check it came from, if any
+);
+CREATE TABLE IF NOT EXISTS testset_results (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id        INTEGER NOT NULL,
+    engine         TEXT NOT NULL,
+    number         INTEGER,
+    run_at         TEXT NOT NULL,
+    status         TEXT NOT NULL,      -- ok / error / busy
+    ai_score       REAL,
+    deepfake_score REAL,
+    label          TEXT,               -- ai / real / unclear
+    extra          TEXT,
+    error          TEXT,
+    source         TEXT                -- run / imported (copied from a past check)
+);
 -- private tester links: the owner invites someone to try every engine for a short time
 CREATE TABLE IF NOT EXISTS testers (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -502,3 +528,60 @@ def list_testers() -> list[dict]:
 def revoke_tester(tester_id: int) -> None:
     with connect() as c:
         c.execute("UPDATE testers SET revoked=1 WHERE id=?", (tester_id,))
+
+
+# ---------- test set ----------
+
+def add_test_item(kind: str, truth: str, category: str, note: str, path: str, info: str,
+                  from_request: int | None) -> int:
+    with connect() as c:
+        cur = c.execute("INSERT INTO testset(created_at, kind, truth, category, note, path, info, from_request) "
+                        "VALUES (?,?,?,?,?,?,?,?)",
+                        (now_utc().isoformat(), kind, truth, category or None, note or None, path, info, from_request))
+        return cur.lastrowid
+
+
+def update_test_item(item_id: int, **fields) -> None:
+    cols = ", ".join(f"{k}=?" for k in fields)
+    with connect() as c:
+        c.execute(f"UPDATE testset SET {cols} WHERE id=?", (*fields.values(), item_id))
+
+
+def test_items() -> list:
+    with connect() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM testset ORDER BY id DESC")]
+
+
+def test_item(item_id: int):
+    with connect() as c:
+        r = c.execute("SELECT * FROM testset WHERE id=?", (item_id,)).fetchone()
+        return dict(r) if r else None
+
+
+def test_item_for_request(request_id: int):
+    with connect() as c:
+        r = c.execute("SELECT * FROM testset WHERE from_request=?", (request_id,)).fetchone()
+        return dict(r) if r else None
+
+
+def delete_test_item(item_id: int) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM testset_results WHERE item_id=?", (item_id,))
+        c.execute("DELETE FROM testset WHERE id=?", (item_id,))
+
+
+def add_test_result(item_id, engine, number, status, ai, deepfake, label, extra, error, source) -> None:
+    with connect() as c:
+        c.execute("INSERT INTO testset_results(item_id, engine, number, run_at, status, ai_score, deepfake_score, "
+                  "label, extra, error, source) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                  (item_id, engine, number, now_utc().isoformat(), status, ai, deepfake, label,
+                   json.dumps(extra) if extra else None, error, source))
+
+
+def test_results_latest() -> dict[int, dict[str, dict]]:
+    """{item_id: {engine: its latest answer}}"""
+    out: dict[int, dict[str, dict]] = {}
+    with connect() as c:
+        for r in c.execute("SELECT * FROM testset_results ORDER BY id"):
+            out.setdefault(r["item_id"], {})[r["engine"]] = dict(r)
+    return out

@@ -33,7 +33,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 
-from . import db, engines, meta_check, texts, worker
+from . import db, engines, meta_check, testset, texts, worker
 from .config import settings
 from .engines import budget, cost_of
 
@@ -653,8 +653,95 @@ def admin_home(request: Request):
                   free_checks=settings().free_checks, excerpts=excerpts,
                   engine_rows=db.engine_results_for([r["id"] for r in rows]), vendors=VENDORS,
                   engines_on=engines.all_engines(), testers=db.list_testers(),
+                  in_testset={r["id"]: db.test_item_for_request(r["id"]) for r in rows},
+                  truths=testset.TRUTHS, categories=testset.CATEGORIES,
                   base=public_base(request), kuwait_time=kuwait_time,
                   csrf=csrf_token(), verdicts=texts.VERDICTS)
+
+
+@app.get("/admin/testset", response_class=HTMLResponse, dependencies=[Depends(admin)])
+def admin_testset(request: Request):
+    items = db.test_items()
+    latest = db.test_results_latest()
+    for it in items:
+        res = latest.get(it["id"], {})
+        it["answers"] = sorted(res.values(), key=lambda r: r["number"] or 99)
+        it["site"] = testset.site_verdict(it, res)
+        it["site_outcome"] = testset.outcome(it["truth"], it["site"])
+        if it["kind"] == "text" and Path(it["path"]).exists():
+            it["excerpt"] = Path(it["path"]).read_text(encoding="utf-8", errors="replace")[:220]
+    pairs = testset.missing()
+    return render(request, "testset.html", "en", items=items, board=testset.scoreboard(),
+                  est=testset.estimate(pairs), progress=testset.progress, csrf=csrf_token(),
+                  truths=testset.TRUTHS, categories=testset.CATEGORIES, vendors=VENDORS,
+                  outcome=testset.outcome, kind_names=KIND_NAMES, msg=request.query_params.get("msg"))
+
+
+@app.post("/admin/testset/add", dependencies=[Depends(admin)])
+async def admin_testset_add(file: UploadFile | None = File(None), text: str = Form(""),
+                            truth: str = Form(""), category: str = Form(""), note: str = Form(""),
+                            permission: str = Form(""), csrf: str = Form("")):
+    if not secrets.compare_digest(csrf, csrf_token()):
+        raise HTTPException(403, "Bad form token")
+    if truth not in testset.TRUTHS:
+        raise HTTPException(400, "Pick the true answer")
+    if not permission:
+        return RedirectResponse("/admin/testset?msg=permission", status_code=303)
+    if file and file.filename:
+        kind, ext = media_kind(file)
+        if kind is None:
+            return RedirectResponse("/admin/testset?msg=type", status_code=303)
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / f"upload{ext}"
+            src.write_bytes(await file.read())
+            testset.add_file(src, kind, truth, category.strip()[:60], note.strip()[:200])
+    elif text.strip():
+        testset.add_text(text, truth, category.strip()[:60], note.strip()[:200])
+    else:
+        return RedirectResponse("/admin/testset?msg=empty", status_code=303)
+    return RedirectResponse("/admin/testset?msg=added", status_code=303)
+
+
+@app.post("/admin/testset/from/{request_id}", dependencies=[Depends(admin)])
+def admin_testset_from_check(request_id: int, truth: str = Form(""), category: str = Form(""),
+                             permission: str = Form(""), csrf: str = Form("")):
+    if not secrets.compare_digest(csrf, csrf_token()):
+        raise HTTPException(403, "Bad form token")
+    if truth not in testset.TRUTHS or not permission:
+        return RedirectResponse(f"/admin?msg=testset#r{request_id}", status_code=303)
+    try:
+        testset.add_from_request(request_id, truth, category.strip()[:60])
+    except ValueError:
+        return RedirectResponse(f"/admin?msg=gone#r{request_id}", status_code=303)
+    return RedirectResponse(f"/admin#r{request_id}", status_code=303)
+
+
+@app.post("/admin/testset/run", dependencies=[Depends(admin)])
+def admin_testset_run(background: BackgroundTasks, csrf: str = Form("")):
+    if not secrets.compare_digest(csrf, csrf_token()):
+        raise HTTPException(403, "Bad form token")
+    background.add_task(testset.run_missing)
+    return RedirectResponse("/admin/testset?msg=running", status_code=303)
+
+
+@app.post("/admin/testset/{item_id}/delete", dependencies=[Depends(admin)])
+def admin_testset_delete(item_id: int, csrf: str = Form("")):
+    if not secrets.compare_digest(csrf, csrf_token()):
+        raise HTTPException(403, "Bad form token")
+    item = db.test_item(item_id)
+    if item:
+        Path(item["path"]).unlink(missing_ok=True)
+        db.delete_test_item(item_id)
+    return RedirectResponse("/admin/testset", status_code=303)
+
+
+@app.get("/admin/testset/{item_id}/file", dependencies=[Depends(admin)])
+def admin_testset_file(item_id: int):
+    item = db.test_item(item_id)
+    if not item or not Path(item["path"]).exists():
+        raise HTTPException(404, "Not found")
+    return FileResponse(item["path"], headers={"Cache-Control": "no-store"})
 
 
 @app.post("/admin/testers", dependencies=[Depends(admin)])
