@@ -574,3 +574,32 @@ class SaplingDetector:
             raise DetectorError(f"Sapling: no score ({j.get('msg') or j.get('verdict')})")
         return {"ai": float(j["score"]), "deepfake": None, "engine_verdict": j.get("verdict"),
                 "low_confidence": j.get("low_confidence")}
+
+
+def trim_borders(path: Path, out_dir: Path) -> Path:
+    """
+    Cut plain black/white bars off the edges (typical of screenshots of a video
+    or a post). Tested on a real screenshot: one engine's AI score went from 5% to
+    45% once the bars were gone. Returns the original path if there's nothing to cut.
+    """
+    from PIL import Image, ImageChops
+    try:
+        with Image.open(path) as im:
+            if getattr(im, "n_frames", 1) > 1:
+                return path  # animated: handled frame by frame elsewhere
+            rgb = im.convert("RGB")
+    except Exception:
+        return path
+    w, h = rgb.size
+    bg = Image.new("RGB", rgb.size, rgb.getpixel((1, 1)))
+    box = ImageChops.difference(rgb, bg).convert("L").point(lambda v: 255 if v > 25 else 0).getbbox()
+    if not box:
+        return path
+    left, top, right, bottom = box
+    if w - (right - left) < 0.02 * w and h - (bottom - top) < 0.02 * h:
+        return path  # no real border
+    if right - left < 256 or bottom - top < 256:
+        return path  # too little left to check
+    out = out_dir / "trimmed.png"  # lossless, so we don't add another round of JPEG blur
+    rgb.crop(box).save(out)
+    return out

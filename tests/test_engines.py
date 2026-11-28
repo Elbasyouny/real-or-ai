@@ -541,3 +541,28 @@ def test_screenshot_result_page(client, tmp_path, monkeypatch):
     page = client.get(upload(client, _iphone_screenshot(tmp_path / "IMG_2.jpg"), "image/jpeg")
                       .headers["location"] + "?lang=en").text
     assert "strong signs of AI" in page and "results are less reliable" in page
+
+
+def test_screenshot_bars_are_cut_before_the_engines(client, tmp_path, monkeypatch):
+    from PIL import Image
+    seen = []
+
+    class Spy:
+        def check(self, path, kind, progress=None):
+            with Image.open(path) as im:
+                seen.append(im.size)
+            return {"ai": 0.5, "deepfake": 0.0}
+    use_detector(monkeypatch, Spy())
+    shot = Image.new("RGB", (600, 900), (0, 0, 0))
+    shot.paste(Image.new("RGB", (600, 700), (180, 140, 90)), (0, 100))  # content between black bars
+    p = tmp_path / "shot.jpg"
+    shot.save(p, quality=95)
+    loc = upload(client, p, "image/jpeg").headers["location"]
+    assert seen and abs(seen[0][1] - 700) <= 4 and seen[0][0] == 600
+    review = db.get_review(db.get_by_token(loc.split("/r/")[1])["id"])
+    with Image.open(review["media_path"]) as kept:
+        assert kept.size == (600, 900)  # the original is kept as it was
+    # a normal photo is sent as it is
+    seen.clear()
+    upload(client, _iphone_screenshot(tmp_path / "plain.jpg"), "image/jpeg")
+    assert seen == [(128, 160)]

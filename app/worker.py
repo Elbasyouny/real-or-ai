@@ -9,11 +9,12 @@ Runs ONE check from start to finish, in the background:
 import json
 import logging
 import statistics
+import tempfile
 from pathlib import Path
 
 from . import c2pa_check, db, meta_check
 from .config import settings
-from .detector import QUOTA_CODES
+from .detector import QUOTA_CODES, trim_borders
 from .engines import for_check as engines_for
 from .verdict import decide_multi, engine_label
 
@@ -25,10 +26,17 @@ def _is_quota(exc: Exception) -> bool:
     return code in QUOTA_CODES or code == "quota"
 
 
-def run_engines(request_id: int, path: Path, kind: str, admin: bool) -> list[dict]:
+def run_engines(request_id: int, path: Path, kind: str, admin: bool, trim: bool = False) -> list[dict]:
     """Ask each engine in turn. One engine failing never stops the others."""
+    if trim:  # photos: send a copy without screenshot bars (the original is kept for review)
+        with tempfile.TemporaryDirectory() as tmp:
+            return _run_engines(request_id, trim_borders(path, Path(tmp)), kind, admin, path)
+    return _run_engines(request_id, path, kind, admin, path)
+
+
+def _run_engines(request_id: int, path: Path, kind: str, admin: bool, original: Path) -> list[dict]:
     engines = engines_for(kind, admin)
-    cost_kind = "video" if path.suffix.lower() in (".gif", ".webp") else kind
+    cost_kind = "video" if original.suffix.lower() in (".gif", ".webp") else kind
     results = []
     for i, eng in enumerate(engines, 1):
         stage = f"engine:{i}:{len(engines)}"
@@ -66,7 +74,8 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None,
         if screenshot and kind == "image":  # e.g. "Screenshot_20261127-205524.png"
             meta["screenshot"] = True
 
-    results = run_engines(request_id, path, kind, admin)
+    # Only trim when there are no Content Credentials (cropping would drop them)
+    results = run_engines(request_id, path, kind, admin, trim=kind == "image" and not c2.get("found"))
     ok = [r for r in results if r["ai"] is not None]
 
     db.update_request(request_id, stage="deciding")
