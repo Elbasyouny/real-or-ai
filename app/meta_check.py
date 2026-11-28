@@ -98,6 +98,11 @@ def read_image(path: Path) -> dict:
                 out["camera"] = model if make and make.split()[0].lower() in model.lower() else f"{make} {model}".strip()
             out["software"] = software or None
             out["taken"] = taken or None
+            # iPhone screenshots write "Screenshot" into EXIF UserComment
+            comment = sub.get(37510, b"")
+            comment = comment.decode("latin-1", "ignore") if isinstance(comment, bytes) else str(comment)
+            if "screenshot" in comment.lower() or "screenshot" in software.lower():
+                out["screenshot"] = True
             if not out["ai_marker"]:
                 hit = _find_marker(" ".join([software, _clean(exif.get(270, "")), _clean(exif.get(315, ""))]))
                 if hit:
@@ -157,4 +162,6 @@ def short_text(info: dict) -> str:
         parts.append(f"software: {info['software']}")
     if info.get("taken"):
         parts.append(f"taken: {info['taken']}")
+    if info.get("screenshot"):
+        parts.append("SCREENSHOT")
     return "; ".join(parts) or "none"

@@ -71,7 +71,7 @@ def test_plain_file_has_nothing(tmp_path):
     p = tmp_path / "plain.jpg"
     Image.new("RGB", (64, 48)).save(p)
     info = meta_check.read_metadata(p, "image")
-    assert info == {"ai_marker": None, "where": None, "camera": None, "software": None, "taken": None}
+    assert info == {"ai_marker": None, "where": None, "camera": None, "software": None, "taken": None}  # no "screenshot" key
     assert meta_check.short_text(info) == "none"
 
 

@@ -457,7 +457,7 @@ def _real_mode_with_owner_only_engine(monkeypatch):
 def test_tester_link_gives_every_engine_then_switches_off(client, monkeypatch, tmp_path):
     _real_mode_with_owner_only_engine(monkeypatch)
     runs = []
-    monkeypatch.setattr("app.worker.process", lambda rid, path, kind, phone=None, admin=False: runs.append((kind, admin)))
+    monkeypatch.setattr("app.worker.process", lambda rid, path, kind, phone=None, admin=False, **kw: runs.append((kind, admin)))
     token = db.add_tester("brother", hours=24, max_checks=2)
 
     brother = TestClient(app)
@@ -503,3 +503,41 @@ def test_admin_creates_a_tester_link(client):
     client.post("/admin/testers", auth=ADMIN, data={"csrf": csrf, "name": "my brother", "hours": "48", "checks": "15"})
     t = db.list_testers()[0]
     assert (t["name"], t["max_checks"], t["live"]) == ("my brother", 15, True)
+
+
+# ---------- screenshots are never called "real" ----------
+
+def _iphone_screenshot(path):
+    from PIL import Image
+    im = Image.new("RGB", (128, 160), (40, 40, 40))
+    exif = Image.Exif()
+    exif[306] = "2026:11:27 20:55:24"
+    exif[0x8769] = {37510: b"ASCII\x00\x00\x00Screenshot"}  # what iPhones write
+    im.save(path, "JPEG", exif=exif)
+    return path
+
+
+def test_iphone_screenshot_is_spotted(tmp_path):
+    from app import meta_check
+    info = meta_check.read_metadata(_iphone_screenshot(tmp_path / "s.jpg"), "image")
+    assert info["screenshot"] is True and "SCREENSHOT" in meta_check.short_text(info)
+    assert decide_multi(NO_C2PA, [ok(0.001, 0.001), ok(0.05)], info) == ("unclear", "screenshot", None)
+    assert decide_multi(NO_C2PA, [ok(0.97), ok(0.95)], info)[0] == "ai"  # AI traces that survived still count
+
+
+def test_screenshot_result_page(client, tmp_path, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.001, 0.001), FakeDetector(0.05, 0.0))
+    page = client.get(upload(client, _iphone_screenshot(tmp_path / "IMG_1.jpg"), "image/jpeg")
+                      .headers["location"] + "?lang=en").text
+    assert "Unclear" in page and "This is a screenshot" in page and "Likely a real photo" not in page
+    # Android-style file name, no EXIF at all
+    from PIL import Image
+    p = tmp_path / "Screenshot_20261127-205524.png"
+    Image.new("RGB", (100, 100)).save(p)
+    page = client.get(upload(client, p, "image/png").headers["location"] + "?lang=en").text
+    assert "This is a screenshot" in page
+    # ...and when engines do find AI in a screenshot, the verdict stays AI with a note
+    use_detector(monkeypatch, FakeDetector(0.97, 0.0), FakeDetector(0.93, 0.0))
+    page = client.get(upload(client, _iphone_screenshot(tmp_path / "IMG_2.jpg"), "image/jpeg")
+                      .headers["location"] + "?lang=en").text
+    assert "strong signs of AI" in page and "results are less reliable" in page

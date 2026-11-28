@@ -55,7 +55,7 @@ def run_engines(request_id: int, path: Path, kind: str, admin: bool) -> list[dic
 
 
 def process(request_id: int, path: Path, kind: str, phone: str | None = None,
-            admin: bool = False) -> None:
+            admin: bool = False, screenshot: bool = False) -> None:
     # `stage` lets the result page show live progress while we work
     db.update_request(request_id, stage="credentials")
     if kind == "text":
@@ -63,6 +63,8 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None,
     else:
         c2 = c2pa_check.read_credentials(path)
         meta = meta_check.read_metadata(path, kind)  # our own free check (no API)
+        if screenshot and kind == "image":  # e.g. "Screenshot_20261127-205524.png"
+            meta["screenshot"] = True
 
     results = run_engines(request_id, path, kind, admin)
     ok = [r for r in results if r["ai"] is not None]

@@ -92,6 +92,9 @@ def decide_multi(c2pa_info: dict, results: list[dict], meta: dict | None = None,
                 verdict, reason, conf = "real", "engines_real", "medium"
             else:
                 verdict, reason, conf = "unclear", "unclear", None
+    if meta and meta.get("screenshot") and verdict == "real":
+        # Screenshots lose the traces detectors look for, so "no AI found" means little
+        verdict, reason, conf = "unclear", "screenshot", None
     if kind in ("audio", "text") and reason == "real":
         reason = "real_plain"  # "no face-swapping" makes no sense for a voice or a text
     if kind == "text" and conf == "high":

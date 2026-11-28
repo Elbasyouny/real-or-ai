@@ -95,6 +95,12 @@ REASONS = {
         "ar": "محركات الكشف مختلفة: بعضها وجد علامات قوية على الذكاء الاصطناعي وبعضها لم يجد شيئاً، لذلك لا يمكننا الجزم.",
         "en": "The detection engines disagree: some found strong signs of AI and others found none, so we can't say either way.",
     },
+    "screenshot": {
+        "ar": "هذه لقطة شاشة. لقطات الشاشة تفقد معظم الآثار التي تبحث عنها أدوات الكشف، لذلك لا يمكن الوثوق "
+              "بنتيجة «لا يوجد ذكاء اصطناعي». ارفع الملف الأصلي بدلاً منها (احفظه من التطبيق بدل تصوير الشاشة).",
+        "en": "This is a screenshot. Screenshots lose most of the traces AI detectors look for, so a \"no AI found\" "
+              "result can't be trusted. Upload the original file instead (save it from the app rather than taking a screenshot).",
+    },
     "busy": {
         "ar": "استُهلكت سعة الفحص المجانية لليوم، لذلك لم نتمكن من تحليل الملف. حاول مرة أخرى غداً 🙏",
         "en": "Today's free checking capacity is used up, so we couldn't analyse this file. Please try again tomorrow 🙏",
@@ -437,6 +443,14 @@ UI = {
         "en": "Each engine is a separate AI-detection service; we don't show their names during the beta. The percentage is the engine's signal strength, not a guaranteed probability.",
     },
     "step_engine": {"ar": "المحرك {i} من {n}", "en": "Engine {i} of {n}"},
+    "ev_screenshot": {
+        "ar": "📱 هذه لقطة شاشة، والنتائج عليها أقل دقة. الملف الأصلي أفضل.",
+        "en": "📱 This is a screenshot, so results are less reliable. The original file works better.",
+    },
+    "orig_tip": {
+        "ar": "💡 للحصول على أدق نتيجة: ارفع الملف الأصلي (احفظه من التطبيق)، وليس لقطة شاشة.",
+        "en": "💡 For the most accurate result, upload the original file (save it from the app), not a screenshot.",
+    },
     "tester_title": {"ar": "🧪 وضع التجربة", "en": "🧪 Tester mode"},
     "tester_note": {
         "ar": "دعاك صاحب الموقع لتجربته بكل المحركات، ومنها خدمات لم تُضف بعد إلى سياسة الخصوصية: {vendors}. "

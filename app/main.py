@@ -279,7 +279,9 @@ async def check(request: Request, background: BackgroundTasks,
     request_id = db.add_request(uid, kind, "processing", token=token)
     if tester:
         db.update_request(request_id, tester_id=tester["id"])
-    background.add_task(worker.process, request_id, path, kind, None, full)
+    screenshot_name = kind == "image" and any(
+        w in (file.filename or "").lower() for w in ("screenshot", "screen shot", "screen_shot", "لقطة شاشة"))
+    background.add_task(worker.process, request_id, path, kind, None, full, screenshot=screenshot_name)
     resp = RedirectResponse(f"/r/{token}", status_code=303)
     if new:
         resp.set_cookie("uid", uid, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
@@ -341,6 +343,8 @@ def result(request: Request, token: str):
             if e.get("ai_voice") is not None and e["ai_voice"] >= settings().ai_threshold:
                 evidence.append(texts.ui("ev_ai_voice", lang, pct=round(e["ai_voice"] * 100)))
                 break
+        if meta.get("screenshot") and row["reason"] != "screenshot":
+            evidence.append(texts.ui("ev_screenshot", lang))
         if evidence and row["reason"] != "ai_metadata":
             ctx["evidence"] = evidence
         ctx["verdict_text"] = texts.headline(row["verdict"], row["kind"], lang)
