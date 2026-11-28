@@ -94,6 +94,7 @@
     </div>
     {% endif %}
     <p style="margin-bottom:6px">{{ reason_text }}</p>
+    {% if short_text %}<p style="margin-top:0;color:var(--unclear)">{{ t('short_text_note') }}</p>{% endif %}
     {% if row['kind'] == 'text' %}<p class="muted" style="margin-top:0">{{ t('text_warning') }}</p>{% endif %}
     {% if c2pa_text %}<p class="muted" style="margin-top:0">{{ c2pa_text }}</p>{% endif %}
     {% if evidence %}<div class="muted" style="margin:6px 0">{% for e in evidence %}<div>{{ e }}</div>{% endfor %}

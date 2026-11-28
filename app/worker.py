@@ -67,7 +67,8 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None,
     # `stage` lets the result page show live progress while we work
     db.update_request(request_id, stage="credentials")
     if kind == "text":
-        c2, meta = {"found": False}, {}
+        c2 = {"found": False}
+        meta = {"chars": len(path.read_text(encoding="utf-8").strip())}
     else:
         c2 = c2pa_check.read_credentials(path)
         meta = meta_check.read_metadata(path, kind)  # our own free check (no API)

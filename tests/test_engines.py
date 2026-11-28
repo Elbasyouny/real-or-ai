@@ -566,3 +566,37 @@ def test_screenshot_bars_are_cut_before_the_engines(client, tmp_path, monkeypatc
     seen.clear()
     upload(client, _iphone_screenshot(tmp_path / "plain.jpg"), "image/jpeg")
     assert seen == [(128, 160)]
+
+
+# ---------- text: partly-AI texts and engines that aren't sure ----------
+
+def low(ai):
+    return {"ai": ai, "deepfake": None, "status": "ok", "extra": {"low_confidence": True}}
+
+
+def test_partly_ai_text_and_low_confidence_votes():
+    # The brother's test: human start and end, ChatGPT middle, 45 words
+    assert decide_multi(NO_C2PA, [ok(0.13), ok(0.999), low(0.006)], {"chars": 255}, kind="text") == \
+        ("unclear", "partly_ai_text", None)
+    # A low-confidence answer is "not sure", not a vote
+    assert decide_multi(NO_C2PA, [ok(0.97), low(0.01)]) == ("ai", "engines_ai", "medium")
+    # Disagreement without a very strong AI signal stays a plain disagreement
+    assert decide_multi(NO_C2PA, [ok(0.9), ok(0.05)], kind="text")[1] == "disagree"
+
+
+def test_partly_ai_text_page(client, monkeypatch):
+    class Sure:
+        def check(self, path, kind, progress=None):
+            return {"ai": 0.999, "deepfake": None}
+
+    class LowConf:
+        def check(self, path, kind, progress=None):
+            return {"ai": 0.006, "deepfake": None, "low_confidence": True}
+    use_detector(monkeypatch, FakeDetector(0.13), Sure(), LowConf())
+    short = ("I wnat to play in the basketball league team because since i was young I have always enjoyed "
+             "watching and playing basketball. I want to improve my skills, challenge myself, and experience "
+             "playing as part of a team. And thats why I love playing basketball.")
+    r = client.post("/check", data={"text": short, "lang": "en"}, follow_redirects=False)
+    page = client.get(r.headers["location"] + "?lang=en").text
+    assert "Possibly partly written by AI" in page and "writes part of a text" in page
+    assert "This text is short" in page

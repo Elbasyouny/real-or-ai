@@ -348,6 +348,10 @@ def result(request: Request, token: str):
         if evidence and row["reason"] != "ai_metadata":
             ctx["evidence"] = evidence
         ctx["verdict_text"] = texts.headline(row["verdict"], row["kind"], lang)
+        if row["reason"] == "partly_ai_text":
+            ctx["verdict_text"] = texts.ui("h_partly_ai", lang)
+        if row["kind"] == "text" and meta.get("chars", 10 ** 6) < 500:
+            ctx["short_text"] = True
         if row["confidence"]:
             ctx["confidence_text"] = texts.CONFIDENCE[row["confidence"]][lang]
         ctx["reason_text"] = texts.reason_text(row["reason"], lang, row["c2pa_by"], meta.get("ai_marker"))

@@ -95,6 +95,12 @@ REASONS = {
         "ar": "محركات الكشف مختلفة: بعضها وجد علامات قوية على الذكاء الاصطناعي وبعضها لم يجد شيئاً، لذلك لا يمكننا الجزم.",
         "en": "The detection engines disagree: some found strong signs of AI and others found none, so we can't say either way.",
     },
+    "partly_ai_text": {
+        "ar": "المحركات مختلفة: أحدها وجد علامات قوية جداً على الذكاء الاصطناعي والبقية لم تجد. يحدث هذا غالباً "
+              "عندما يكتب شخص جزءاً من النص ويكتب الذكاء الاصطناعي الباقي، أو عندما يكون النص قصيراً.",
+        "en": "The engines disagree: one found very strong signs of AI and the others didn't. This often happens "
+              "when a person writes part of a text and AI writes the rest, or when the text is short.",
+    },
     "screenshot": {
         "ar": "هذه لقطة شاشة. لقطات الشاشة تفقد معظم الآثار التي تبحث عنها أدوات الكشف، لذلك لا يمكن الوثوق "
               "بنتيجة «لا يوجد ذكاء اصطناعي». ارفع الملف الأصلي بدلاً منها (احفظه من التطبيق بدل تصوير الشاشة).",
@@ -443,6 +449,11 @@ UI = {
         "en": "Each engine is a separate AI-detection service; we don't show their names during the beta. The percentage is the engine's signal strength, not a guaranteed probability.",
     },
     "step_engine": {"ar": "المحرك {i} من {n}", "en": "Engine {i} of {n}"},
+    "h_partly_ai": {"ar": "🟠 قد يكون جزء منه مكتوباً بالذكاء الاصطناعي", "en": "🟠 Possibly partly written by AI"},
+    "short_text_note": {
+        "ar": "✂️ النص قصير (أقل من 80 كلمة تقريباً)، والكشف على النصوص القصيرة أقل دقة بكثير. الصق نصاً أطول إن استطعت.",
+        "en": "✂️ This text is short (under about 80 words), and detection on short texts is much less reliable. Paste a longer passage if you can.",
+    },
     "ev_screenshot": {
         "ar": "📱 هذه لقطة شاشة، والنتائج عليها أقل دقة. الملف الأصلي أفضل.",
         "en": "📱 This is a screenshot, so results are less reliable. The original file works better.",

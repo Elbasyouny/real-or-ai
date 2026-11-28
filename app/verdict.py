@@ -78,7 +78,10 @@ def decide_multi(c2pa_info: dict, results: list[dict], meta: dict | None = None,
     else:
         verdict, reason, conf = decide(c2pa_info, None, meta)  # provenance first
         if reason == "failed":
-            labels = [engine_label(r["ai"], r.get("deepfake")) for r in ok]
+            # An engine that says its own answer is low-confidence (e.g. "text too short")
+            # counts as "not sure" instead of a full vote.
+            labels = ["unclear" if (r.get("extra") or {}).get("low_confidence")
+                      else engine_label(r["ai"], r.get("deepfake")) for r in ok]
             n, n_ai, n_real = len(labels), labels.count("ai"), labels.count("real")
             if n_ai and n_real:
                 verdict, reason, conf = "unclear", "disagree", None
@@ -92,6 +95,9 @@ def decide_multi(c2pa_info: dict, results: list[dict], meta: dict | None = None,
                 verdict, reason, conf = "real", "engines_real", "medium"
             else:
                 verdict, reason, conf = "unclear", "unclear", None
+    if kind == "text" and reason == "disagree" and max(r["ai"] for r in ok) >= 0.95:
+        # Typical of a text written partly by a person and partly by AI
+        reason = "partly_ai_text"
     if meta and meta.get("screenshot") and verdict == "real":
         # Screenshots lose the traces detectors look for, so "no AI found" means little
         verdict, reason, conf = "unclear", "screenshot", None
