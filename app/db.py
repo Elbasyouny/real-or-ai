@@ -92,6 +92,16 @@ CREATE TABLE IF NOT EXISTS engine_results (
     error       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_engine_results_req ON engine_results(request_id);
+-- what people say a check really was ("did we get it right?")
+CREATE TABLE IF NOT EXISTS feedback (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id  INTEGER NOT NULL,
+    created_at  TEXT NOT NULL,
+    user_id     TEXT,
+    truth       TEXT NOT NULL,        -- ai / partly_ai / real / unknown
+    comment     TEXT,
+    keep_file   INTEGER NOT NULL DEFAULT 0
+);
 -- the test set: files/texts whose true answer we know, to measure each engine
 CREATE TABLE IF NOT EXISTS testset (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -595,3 +605,26 @@ def test_results_latest() -> dict[int, dict[str, dict]]:
         for r in c.execute("SELECT * FROM testset_results ORDER BY id"):
             out.setdefault(r["item_id"], {})[r["engine"]] = dict(r)
     return out
+
+
+# ---------- feedback ("did we get it right?") ----------
+
+def add_feedback(request_id: int, user_id: str, truth: str, comment: str | None, keep_file: bool) -> None:
+    with connect() as c:
+        c.execute("DELETE FROM feedback WHERE request_id=? AND user_id=?", (request_id, user_id))  # latest wins
+        c.execute("INSERT INTO feedback(request_id, created_at, user_id, truth, comment, keep_file) "
+                  "VALUES (?,?,?,?,?,?)",
+                  (request_id, now_utc().isoformat(), user_id, truth, comment or None, int(keep_file)))
+
+
+def get_feedback(request_id: int):
+    with connect() as c:
+        r = c.execute("SELECT * FROM feedback WHERE request_id=? ORDER BY id DESC LIMIT 1", (request_id,)).fetchone()
+        return dict(r) if r else None
+
+
+def all_feedback() -> list[dict]:
+    with connect() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT f.*, r.verdict, r.kind, r.reason FROM feedback f JOIN requests r ON r.id=f.request_id "
+            "ORDER BY f.id DESC")]

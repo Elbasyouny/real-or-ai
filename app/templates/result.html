@@ -126,6 +126,30 @@
   </div>
   {% endif %}
 
+  {% if can_feedback %}
+  <div class="card" id="feedback">
+    <strong>{{ t('fb_title') }}</strong>
+    {% if feedback %}
+      <p style="margin:8px 0 0">{{ t({'right': 'fb_right', 'wrong': 'fb_wrong', 'unsure': 'fb_unsure'}.get(feedback_result, 'fb_unknown_thanks')) }}</p>
+      <details style="margin-top:6px"><summary class="muted">{{ t('fb_change') }}</summary>
+    {% endif %}
+    <form method="post" action="/r/{{ row['token'] }}/feedback" style="margin-top:8px">
+      <input type="hidden" name="lang" value="{{ lang }}">
+      <p class="muted" style="margin:0 0 6px">{{ t('fb_q') }}</p>
+      {% for key, label in [('ai', 'fb_ai'), ('partly_ai', 'fb_partly'), ('real', 'fb_real'), ('unknown', 'fb_unknown')] %}
+      <label class="check" style="margin:6px 0"><input type="radio" name="truth" value="{{ key }}" required
+        {{ 'checked' if feedback and feedback['truth'] == key }}> <span>{{ t(label) }}</span></label>
+      {% endfor %}
+      <textarea name="comment" rows="2" placeholder="{{ t('fb_comment') }}" style="width:100%;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-family:inherit;font-size:15px">{{ feedback['comment'] if feedback and feedback['comment'] else '' }}</textarea>
+      {% if has_media or row['kind'] in ('audio', 'text') and can_delete %}
+      <label class="check"><input type="checkbox" name="keep" {{ 'checked' if feedback and feedback['keep_file'] }}> <span class="muted">{{ t('fb_keep') }}</span></label>
+      {% endif %}
+      <button class="btn small" type="submit">{{ t('fb_send') }}</button>
+    </form>
+    {% if feedback %}</details>{% endif %}
+  </div>
+  {% endif %}
+
   {% if admin_verdict_text or row['admin_note'] %}
   <div class="card">
     <strong>{{ t('reviewer') }}</strong>

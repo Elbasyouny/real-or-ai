@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app import db, worker
 from app.config import settings
 from app.detector import FakeDetector
-from app.main import app
+from app.main import app, LEGAL_UPDATED
 
 ADMIN = ("admin", "test-admin-pw")
 
@@ -347,7 +347,7 @@ def test_must_accept_terms_before_using(jpeg):
         assert 'action="/check"' in fresh.get("/?lang=en").text
         with db.connect() as c:
             row = c.execute("SELECT accepted_at, accepted_version FROM users").fetchone()
-        assert row["accepted_at"] and row["accepted_version"] == "2026-11-27"
+        assert row["accepted_at"] and row["accepted_version"] == LEGAL_UPDATED
         # Arabic version of the gate
         assert "قبل أن تبدأ" in TestClient(app).get("/?lang=ar").text
 

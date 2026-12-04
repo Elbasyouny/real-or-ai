@@ -529,7 +529,7 @@ def test_screenshot_result_page(client, tmp_path, monkeypatch):
     use_detector(monkeypatch, FakeDetector(0.001, 0.001), FakeDetector(0.05, 0.0))
     page = client.get(upload(client, _iphone_screenshot(tmp_path / "IMG_1.jpg"), "image/jpeg")
                       .headers["location"] + "?lang=en").text
-    assert "Unclear" in page and "This is a screenshot" in page and "Likely a real photo" not in page
+    assert "screenshots can hide them" in page and "This is a screenshot" in page and "Likely a real photo" not in page
     # Android-style file name, no EXIF at all
     from PIL import Image
     p = tmp_path / "Screenshot_20261127-205524.png"
@@ -644,3 +644,49 @@ def test_group_link_has_a_limit_per_person(client, monkeypatch):
     r = client.post("/admin/testers", auth=ADMIN, data={"csrf": csrf, "name": "x", "hours": "24", "checks": "5",
                                                         "per_person": ""}, follow_redirects=False)
     assert r.status_code == 303 and db.list_testers()[0]["per_person"] is None
+
+
+# ---------- "did we get it right?" ----------
+
+def test_feedback_from_the_person_who_checked(client, jpeg, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.02, 0.01), FakeDetector(0.03, 0.0))   # we say: real
+    loc = upload(client, jpeg, "image/jpeg").headers["location"]
+    token = loc.split("/r/")[1]
+    page = client.get(loc + "?lang=en").text
+    assert "Did we get it right?" in page and "Real, but edited with AI" in page
+    # They say it was AI-edited, and allow keeping the file
+    client.post(f"/r/{token}/feedback", data={"truth": "partly_ai", "comment": "AI room app on Instagram",
+                                               "keep": "on", "lang": "en"})
+    page = client.get(loc + "?lang=en").text
+    assert "we got this one wrong" in page
+    rid = db.get_by_token(token)["id"]
+    fb = db.get_feedback(rid)
+    assert (fb["truth"], fb["keep_file"], fb["comment"]) == ("partly_ai", 1, "AI room app on Instagram")
+    item = db.test_item_for_request(rid)
+    assert item and item["truth"] == "partly_ai" and item["category"] == "from users"
+    # The admin page sums it up, per engine too
+    admin = client.get("/admin", auth=ADMIN).text
+    assert "What people said" in admin and "wrong 1" in admin and "AI room app on Instagram" in admin
+    # Someone else who opens the same link can't answer for them
+    other = TestClient(app)
+    other.post("/accept", data={"agree": "1", "lang": "en"})
+    assert "Did we get it right?" not in other.get(loc + "?lang=en").text
+    assert other.post(f"/r/{token}/feedback", data={"truth": "real"}).status_code == 404
+
+
+def test_feedback_without_keeping_the_file(client, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.99))
+    loc = client.post("/check", data={"text": TEXT, "lang": "en"}, follow_redirects=False).headers["location"]
+    token = loc.split("/r/")[1]
+    client.post(f"/r/{token}/feedback", data={"truth": "ai", "lang": "en"})
+    assert "Our result matched" in client.get(loc + "?lang=en").text
+    assert db.test_item_for_request(db.get_by_token(token)["id"]) is None   # not kept: no box ticked
+
+
+def test_screenshot_headline(client, tmp_path, monkeypatch):
+    use_detector(monkeypatch, FakeDetector(0.001, 0.001))
+    from PIL import Image
+    p = tmp_path / "Screenshot_1.png"
+    Image.new("RGB", (300, 300), (90, 90, 90)).save(p)
+    page = client.get(upload(client, p, "image/png").headers["location"] + "?lang=en").text
+    assert "No AI signs found, but screenshots can hide them" in page

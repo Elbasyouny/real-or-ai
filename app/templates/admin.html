@@ -24,6 +24,20 @@
   {% else %}<p class="muted">No engine has an API key yet. <a href="/admin/engines">Add one</a>.</p>{% endif %}
 </div>
 
+<div class="card">
+  <strong>🗳️ What people said ("did we get it right?")</strong>
+  {% if fb_summary['total'] %}
+  <p style="margin:6px 0">{{ fb_summary['total'] }} answers · site <span class="v-real">right {{ fb_summary['site']['right'] }}</span> ·
+    <span class="v-ai">wrong {{ fb_summary['site']['wrong'] }}</span> · <span class="v-unclear">we said Unclear {{ fb_summary['site']['unsure'] }}</span> ·
+    they didn't know {{ fb_summary['site']['unknown'] }}</p>
+  <table class="kv">{% for name, c in fb_summary['engines'].items() %}
+    <tr><td class="muted">{{ name }}</td><td>right {{ c['right'] }} · wrong {{ c['wrong'] }} · not sure {{ c['unsure'] }}</td></tr>{% endfor %}</table>
+  {% if fb_summary['comments'] %}<ul class="list" style="margin-top:8px">{% for f in fb_summary['comments'] %}
+    <li class="muted">#{{ f['request_id'] }} ({{ f['kind'] }}, they say {{ f['truth'] }}, we said {{ f['verdict'] }}): {{ f['comment'] }}</li>{% endfor %}</ul>{% endif %}
+  <p class="muted" style="font-size:13px;margin-bottom:0">People can be wrong too, so treat this as a guide. Files they allowed us to keep go straight into the <a href="/admin/testset">test set</a>.</p>
+  {% else %}<p class="muted" style="margin-bottom:0">No answers yet. Every result page asks the person who made the check.</p>{% endif %}
+</div>
+
 <div class="card" id="testers">
   <strong>🧪 Tester links</strong>
   <p class="muted" style="margin:4px 0 8px">A private link that lets one person try the site with <b>every</b> engine for a short time.
@@ -121,6 +135,11 @@
         {% if r['meta'] %}<tr><td class="muted">Metadata</td><td>{{ meta_text(r['meta']) }}</td></tr>{% endif %}
         {% endif %}
         {% if r['error'] %}<tr><td class="muted">Error</td><td>{{ r['error'] }}</td></tr>{% endif %}
+        {% set fb = feedback[r['id']] %}
+        {% if fb %}{% set o = feedback_outcome(fb['truth'], r['verdict']) %}
+        <tr><td class="muted">They say</td><td><b>{{ fb['truth'] }}</b> ·
+          <span class="{{ 'v-real' if o == 'right' else 'v-ai' if o == 'wrong' else 'v-unclear' }}">{{ o }}</span>
+          {% if fb['keep_file'] %} · file kept for the test set{% endif %}{% if fb['comment'] %}<br>“{{ fb['comment'] }}”{% endif %}</td></tr>{% endif %}
         {% if r['token'] %}<tr><td class="muted">User page</td><td><a href="/r/{{ r['token'] }}" target="_blank">open</a></td></tr>{% endif %}
       </table>
       {% if in_testset[r['id']] %}

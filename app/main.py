@@ -135,7 +135,7 @@ def media_kind(upload: UploadFile) -> tuple[str | None, str]:
 
 # Date of the current Terms of Use / Privacy Policy. Changing it makes every
 # visitor accept again (their "accepted" cookie no longer matches).
-LEGAL_UPDATED = "2026-11-27"
+LEGAL_UPDATED = "2026-12-04"
 
 
 def has_accepted(request: Request) -> bool:
@@ -381,6 +381,15 @@ def result(request: Request, token: str):
         else:
             ctx["search_gone"] = True
         ctx["just_deleted"] = request.query_params.get("deleted") == "1"
+    if row["verdict"]:
+        uid = request.cookies.get("uid", "")
+        ctx["can_feedback"] = bool(uid) and uid == row["user_id"]
+        fb = db.get_feedback(row["id"])
+        if fb and ctx["can_feedback"]:
+            ctx["feedback"] = fb
+            ctx["feedback_result"] = feedback_outcome(fb["truth"], row["verdict"])
+    if row["reason"] == "screenshot":
+        ctx["verdict_text"] = texts.ui("h_screenshot", lang)
     if row["admin_verdict"] or row["admin_note"]:
         ctx["admin_verdict_text"] = texts.VERDICTS.get(row["admin_verdict"] or "", {}).get(lang, "")
     ctx["has_media"] = has_media
@@ -419,6 +428,39 @@ def open_tester_link(request: Request, token: str):
     resp = RedirectResponse(f"/?lang={lang}", status_code=303)
     resp.set_cookie(TESTER_COOKIE, token, max_age=3600 * 24 * 14, httponly=True, samesite="lax")
     return resp
+
+
+def feedback_outcome(truth: str, verdict: str | None) -> str:
+    """right / wrong / unsure (we said Unclear) / unknown (they don't know either)."""
+    if truth == "unknown" or not verdict:
+        return "unknown"
+    if verdict == "unclear":
+        return "unsure"
+    said_ai = verdict == "ai"
+    return "right" if said_ai == (truth in ("ai", "partly_ai")) else "wrong"
+
+
+@app.post("/r/{token}/feedback")
+def give_feedback(request: Request, token: str, truth: str = Form(""), comment: str = Form(""),
+                  keep: str = Form(""), lang: str = Form("en")):
+    """'Did we get it right?' Only the person who made the check can answer (and allow keeping the file)."""
+    lang = lang if lang in ("ar", "en") else "en"
+    row = db.get_by_token(token)
+    uid = request.cookies.get("uid", "")
+    if not row or not uid or uid != row["user_id"]:
+        raise HTTPException(404, "Not found")
+    if truth not in ("ai", "partly_ai", "real", "unknown"):
+        return RedirectResponse(f"/r/{token}?lang={lang}#feedback", status_code=303)
+    keep_file = bool(keep) and truth != "unknown"
+    db.add_feedback(row["id"], uid, truth, comment.strip()[:500], keep_file)
+    if keep_file:
+        meta = json.loads(row["meta"]) if row["meta"] else {}
+        category = "from users" + (" · screenshot" if meta.get("screenshot") else "")
+        try:
+            testset.add_from_request(row["id"], truth, category, comment.strip()[:200])
+        except ValueError:
+            pass  # the file was already deleted: the answer is still counted
+    return RedirectResponse(f"/r/{token}?lang={lang}#feedback", status_code=303)
 
 
 @app.get("/api/status/{token}")
@@ -643,6 +685,25 @@ def csrf_token() -> str:
     return hmac.new(key, b"admin-forms", hashlib.sha256).hexdigest()[:32]
 
 
+def feedback_summary() -> dict:
+    """How often the site, and each engine, matched what people said it really was."""
+    from collections import Counter
+    site, per_engine, comments = Counter(), {}, []
+    fbs = db.all_feedback()
+    results = db.engine_results_for([f["request_id"] for f in fbs])
+    for f in fbs:
+        site[feedback_outcome(f["truth"], f["verdict"])] += 1
+        if f["comment"]:
+            comments.append(f)
+        if f["truth"] == "unknown":
+            continue
+        for e in results.get(f["request_id"], []):
+            if e["status"] == "ok" and e["label"]:
+                name = f"Engine {e['number']} · {VENDORS.get(e['engine'], e['engine'])}"
+                per_engine.setdefault(name, Counter())[feedback_outcome(f["truth"], e["label"] if e["label"] != "unclear" else "unclear")] += 1
+    return {"total": len(fbs), "site": site, "engines": dict(sorted(per_engine.items())), "comments": comments[:20]}
+
+
 VENDORS = {"sightengine": "Sightengine", "aiornot": "AI or Not", "pangram": "Pangram",
            "vosco": "Vosco", "sapling": "Sapling", "fake": "Test engine"}
 KIND_NAMES = {"image": "📷 Photos", "video": "🎥 Videos", "audio": "🎙️ Voice", "text": "📝 Text"}
@@ -663,6 +724,8 @@ def admin_home(request: Request):
                   engine_rows=db.engine_results_for([r["id"] for r in rows]), vendors=VENDORS,
                   engines_on=engines.all_engines(), testers=db.list_testers(),
                   in_testset={r["id"]: db.test_item_for_request(r["id"]) for r in rows},
+                  feedback={r["id"]: db.get_feedback(r["id"]) for r in rows},
+                  fb_summary=feedback_summary(), feedback_outcome=feedback_outcome,
                   truths=testset.TRUTHS, categories=testset.CATEGORIES,
                   base=public_base(request), kuwait_time=kuwait_time,
                   csrf=csrf_token(), verdicts=texts.VERDICTS)
