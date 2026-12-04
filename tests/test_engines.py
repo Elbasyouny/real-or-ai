@@ -600,3 +600,24 @@ def test_partly_ai_text_page(client, monkeypatch):
     page = client.get(r.headers["location"] + "?lang=en").text
     assert "Possibly partly written by AI" in page and "writes part of a text" in page
     assert "This text is short" in page
+
+
+def test_tester_link_limited_to_some_engines(client, monkeypatch):
+    for k, v in {"DETECTOR": "sightengine", "SIGHTENGINE_API_USER": "u", "SIGHTENGINE_API_SECRET": "s",
+                 "AIORNOT_API_KEY": "a", "AIORNOT_KINDS": "image,video,audio,text",
+                 "PANGRAM_API_KEY": "p", "PANGRAM_KINDS": "image,text"}.items():
+        monkeypatch.setenv(k, v)
+    settings.cache_clear()
+    runs = []
+    monkeypatch.setattr("app.worker.process", lambda *a, **kw: runs.append(kw.get("only")))
+    token = db.add_tester("friend", hours=24, max_checks=5, engines=["sightengine", "pangram"])
+    friend = TestClient(app)
+    friend.post("/accept", data={"agree": "1", "lang": "en"})
+    friend.get(f"/t/{token}")
+    home = friend.get("/?lang=en").text
+    assert "Pangram" in home and "AI or Not" not in home       # only the engines this link uses are named
+    assert home.count('class="soon"') == 1                       # voice: no engine in this link
+    assert friend.post("/check", data={"text": TEXT, "lang": "en"}, follow_redirects=False).status_code == 303
+    assert runs == [{"sightengine", "pangram"}]
+    assert [e.vendor for e in engines.for_check("image", True, {"sightengine", "pangram"})] == ["Sightengine", "Pangram"]
+    assert engines.for_check("audio", True, {"sightengine", "pangram"}) == []

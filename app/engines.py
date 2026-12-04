@@ -132,12 +132,14 @@ def all_engines() -> list[Engine]:
     return out
 
 
-def for_check(kind: str, admin: bool) -> list[Engine]:
-    """The engines that run for this kind of check, for a visitor or for the owner."""
-    return [e for e in all_engines() if kind in e.kinds and (e.public or admin)]
+def for_check(kind: str, admin: bool, only: set | None = None) -> list[Engine]:
+    """The engines that run for this kind of check, for a visitor or for the owner.
+    `only` limits it to some engines (e.g. a tester link made for Sightengine + Pangram)."""
+    return [e for e in all_engines()
+            if kind in e.kinds and (e.public or admin) and (only is None or e.key in only)]
 
 
-def available_kinds(admin: bool) -> dict[str, bool]:
+def available_kinds(admin: bool, only: set | None = None) -> dict[str, bool]:
     """{'image': True, 'audio': False, ...} - which tabs work for this person right now."""
-    engines = all_engines()
+    engines = [e for e in all_engines() if only is None or e.key in only]
     return {k: any(k in e.kinds and (e.public or admin) for e in engines) for k in KINDS}

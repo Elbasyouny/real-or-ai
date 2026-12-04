@@ -34,7 +34,7 @@ def use_detector(monkeypatch, *detectors):
     from app.engines import KINDS, Engine
     engines = [Engine(f"fake{i}", f"Fake {i}", i, frozenset(KINDS), True, d)
                for i, d in enumerate(detectors, 1)]
-    monkeypatch.setattr("app.worker.engines_for", lambda kind, admin: engines)
+    monkeypatch.setattr("app.worker.engines_for", lambda kind, admin, only=None: engines)
 
 
 def set_scores(monkeypatch, ai, df):

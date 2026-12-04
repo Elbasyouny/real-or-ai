@@ -26,16 +26,18 @@ def _is_quota(exc: Exception) -> bool:
     return code in QUOTA_CODES or code == "quota"
 
 
-def run_engines(request_id: int, path: Path, kind: str, admin: bool, trim: bool = False) -> list[dict]:
+def run_engines(request_id: int, path: Path, kind: str, admin: bool, trim: bool = False,
+                only: set | None = None) -> list[dict]:
     """Ask each engine in turn. One engine failing never stops the others."""
     if trim:  # photos: send a copy without screenshot bars (the original is kept for review)
         with tempfile.TemporaryDirectory() as tmp:
-            return _run_engines(request_id, trim_borders(path, Path(tmp)), kind, admin, path)
-    return _run_engines(request_id, path, kind, admin, path)
+            return _run_engines(request_id, trim_borders(path, Path(tmp)), kind, admin, path, only)
+    return _run_engines(request_id, path, kind, admin, path, only)
 
 
-def _run_engines(request_id: int, path: Path, kind: str, admin: bool, original: Path) -> list[dict]:
-    engines = engines_for(kind, admin)
+def _run_engines(request_id: int, path: Path, kind: str, admin: bool, original: Path,
+                 only: set | None = None) -> list[dict]:
+    engines = engines_for(kind, admin, only)
     cost_kind = "video" if original.suffix.lower() in (".gif", ".webp") else kind
     results = []
     for i, eng in enumerate(engines, 1):
@@ -63,7 +65,7 @@ def _run_engines(request_id: int, path: Path, kind: str, admin: bool, original: 
 
 
 def process(request_id: int, path: Path, kind: str, phone: str | None = None,
-            admin: bool = False, screenshot: bool = False) -> None:
+            admin: bool = False, screenshot: bool = False, only: set | None = None) -> None:
     # `stage` lets the result page show live progress while we work
     db.update_request(request_id, stage="credentials")
     if kind == "text":
@@ -76,7 +78,8 @@ def process(request_id: int, path: Path, kind: str, phone: str | None = None,
             meta["screenshot"] = True
 
     # Only trim when there are no Content Credentials (cropping would drop them)
-    results = run_engines(request_id, path, kind, admin, trim=kind == "image" and not c2.get("found"))
+    results = run_engines(request_id, path, kind, admin, trim=kind == "image" and not c2.get("found"),
+                          only=only)
     ok = [r for r in results if r["ai"] is not None]
 
     db.update_request(request_id, stage="deciding")

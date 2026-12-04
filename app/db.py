@@ -161,6 +161,7 @@ NEW_COLUMNS = {
     "requests": {"confidence": "TEXT", "frame_scores": "TEXT", "stage": "TEXT",
                  "meta": "TEXT", "tester_id": "INTEGER"},
     "users": {"accepted_at": "TEXT", "accepted_version": "TEXT"},
+    "testers": {"engines": "TEXT"},   # comma list of engine keys; empty = every engine
 }
 
 
@@ -485,13 +486,14 @@ def engine_results_for(request_ids: list[int]) -> dict[int, list]:
 
 # ---------- tester links ----------
 
-def add_tester(name: str, hours: int, max_checks: int) -> str:
+def add_tester(name: str, hours: int, max_checks: int, engines: list[str] | None = None) -> str:
     import secrets
     token = secrets.token_urlsafe(16)
     now = now_utc()
     with connect() as c:
-        c.execute("INSERT INTO testers(token, name, created_at, expires_at, max_checks) VALUES (?,?,?,?,?)",
-                  (token, name or None, now.isoformat(), (now + timedelta(hours=hours)).isoformat(), max_checks))
+        c.execute("INSERT INTO testers(token, name, created_at, expires_at, max_checks, engines) VALUES (?,?,?,?,?,?)",
+                  (token, name or None, now.isoformat(), (now + timedelta(hours=hours)).isoformat(), max_checks,
+                   ",".join(engines) if engines else None))
     return token
 
 

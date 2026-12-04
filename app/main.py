@@ -167,16 +167,23 @@ def kuwait_time(iso: str) -> str:
     return datetime.fromisoformat(iso).astimezone(db.KUWAIT).strftime("%Y-%m-%d %H:%M")
 
 
+def tester_scope(tester: dict | None) -> set | None:
+    """The engines a tester link is limited to (None = every engine)."""
+    return set(tester["engines"].split(",")) if tester and tester.get("engines") else None
+
+
 def quota_ctx(request: Request, uid: str) -> dict:
     admin_user = is_admin(request)
     tester = None if admin_user else current_tester(request)
     full = admin_user or tester is not None
+    scope = tester_scope(tester)
     s = settings()
     ctx = {"left": tester["left"] if tester else free_left(uid), "free_total": s.free_checks,
-           "is_admin": admin_user, "avail": engines.available_kinds(full), "text_min": s.text_min_chars,
+           "is_admin": admin_user, "avail": engines.available_kinds(full, scope), "text_min": s.text_min_chars,
            "text_max": s.text_max_chars, "audio_sec": s.audio_seconds}
     if tester:
-        extra = sorted({e.vendor for e in engines.all_engines() if not e.public})
+        extra = sorted({e.vendor for e in engines.all_engines()
+                        if not e.public and (scope is None or e.key in scope)})
         ctx["tester"] = {"left": tester["left"], "until": kuwait_time(tester["expires_at"]),
                          "vendors": ", ".join(extra)}
     return ctx
@@ -244,7 +251,8 @@ async def check(request: Request, background: BackgroundTasks,
     admin_user = is_admin(request)
     tester = None if admin_user else current_tester(request)
     full = admin_user or tester is not None  # the owner and invited testers get every engine
-    if not engines.for_check(kind, full):  # e.g. voice before a voice engine is connected
+    scope = tester_scope(tester)              # ...unless the tester link names only some
+    if not engines.for_check(kind, full, scope):  # e.g. voice before a voice engine is connected
         db.add_request(uid, kind, "unavailable")
         return error("kind_unavailable", tab={"audio": "audio", "text": "text"}.get(kind, "media"))
     if not full and free_left(uid) <= 0:
@@ -253,7 +261,7 @@ async def check(request: Request, background: BackgroundTasks,
     # Animated GIF/WebP are checked on several frames, so budget them like a video
     cost_kind = "video" if ext in (".gif", ".webp") else kind
     if db.checks_today() >= s.daily_check_limit or not any(
-            e.allows(cost_kind) for e in engines.for_check(kind, full)):
+            e.allows(cost_kind) for e in engines.for_check(kind, full, scope)):
         db.add_request(uid, kind, "limited")
         return error("limit")
 
@@ -281,7 +289,8 @@ async def check(request: Request, background: BackgroundTasks,
         db.update_request(request_id, tester_id=tester["id"])
     screenshot_name = kind == "image" and any(
         w in (file.filename or "").lower() for w in ("screenshot", "screen shot", "screen_shot", "لقطة شاشة"))
-    background.add_task(worker.process, request_id, path, kind, None, full, screenshot=screenshot_name)
+    background.add_task(worker.process, request_id, path, kind, None, full, screenshot=screenshot_name,
+                        only=scope)
     resp = RedirectResponse(f"/r/{token}", status_code=303)
     if new:
         resp.set_cookie("uid", uid, max_age=3600 * 24 * 730, httponly=True, samesite="lax")
@@ -746,10 +755,13 @@ def admin_testset_file(item_id: int):
 
 @app.post("/admin/testers", dependencies=[Depends(admin)])
 def admin_add_tester(name: str = Form(""), hours: int = Form(24), checks: int = Form(10),
-                     csrf: str = Form("")):
+                     engines_on: list[str] = Form([]), csrf: str = Form("")):
     if not secrets.compare_digest(csrf, csrf_token()):
         raise HTTPException(403, "Bad form token")
-    db.add_tester(name.strip()[:60], max(1, min(hours, 24 * 14)), max(1, min(checks, 100)))
+    known = {e.key for e in engines.all_engines()}
+    chosen = [k for k in engines_on if k in known]
+    db.add_tester(name.strip()[:60], max(1, min(hours, 24 * 14)), max(1, min(checks, 100)),
+                  chosen if chosen and len(chosen) < len(known) else None)
     return RedirectResponse("/admin#testers", status_code=303)
 
 
