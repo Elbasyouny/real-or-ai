@@ -108,4 +108,5 @@ every engine, use "Unclear" generously, and the test set exists to measure where
 Built by **Mohammed**, Kuwait.
 
 © 2026 Mohammed. All rights reserved. The code is public so people can see the work; please ask
-before reusing it.
+before reusing it. It is provided "as is", without any warranty, and the author is not liable for
+any use of it.
