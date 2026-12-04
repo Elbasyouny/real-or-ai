@@ -159,7 +159,7 @@ TESTER_COOKIE = "tester"
 
 def current_tester(request: Request) -> dict | None:
     """A valid private tester link opened in this browser (every engine, for a short time)."""
-    return db.active_tester(request.cookies.get(TESTER_COOKIE, ""))
+    return db.active_tester(request.cookies.get(TESTER_COOKIE, ""), get_uid(request)[0])
 
 
 def kuwait_time(iso: str) -> str:
@@ -755,13 +755,14 @@ def admin_testset_file(item_id: int):
 
 @app.post("/admin/testers", dependencies=[Depends(admin)])
 def admin_add_tester(name: str = Form(""), hours: int = Form(24), checks: int = Form(10),
-                     engines_on: list[str] = Form([]), csrf: str = Form("")):
+                     per_person: str = Form(""), engines_on: list[str] = Form([]), csrf: str = Form("")):
     if not secrets.compare_digest(csrf, csrf_token()):
         raise HTTPException(403, "Bad form token")
     known = {e.key for e in engines.all_engines()}
     chosen = [k for k in engines_on if k in known]
-    db.add_tester(name.strip()[:60], max(1, min(hours, 24 * 14)), max(1, min(checks, 100)),
-                  chosen if chosen and len(chosen) < len(known) else None)
+    db.add_tester(name.strip()[:60], max(1, min(hours, 24 * 14)), max(1, min(checks, 500)),
+                  chosen if chosen and len(chosen) < len(known) else None,
+                  max(0, min(int(per_person) if per_person.strip().isdigit() else 0, 100)) or None)
     return RedirectResponse("/admin#testers", status_code=303)
 
 

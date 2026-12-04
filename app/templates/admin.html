@@ -34,7 +34,9 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Who (only you see this)<br><input name="name" placeholder="e.g. my brother" style="width:100%;padding:8px"></label>
     <label>Hours<br><input name="hours" type="number" value="24" min="1" style="width:100%;padding:8px"></label>
-    <label>Checks<br><input name="checks" type="number" value="10" min="1" style="width:100%;padding:8px"></label>
+    <label>Checks in total<br><input name="checks" type="number" value="10" min="1" style="width:100%;padding:8px"></label>
+    <label style="grid-column:1/-1">Group link: max checks per person (empty = no per-person limit)<br>
+      <input name="per_person" type="number" min="0" placeholder="e.g. 5" style="width:100%;padding:8px"></label>
     <div style="grid-column:1/-1" class="muted">Engines for this link:
       {% for e in engines_on %}<label style="margin-inline-end:12px;white-space:nowrap"><input type="checkbox" name="engines_on" value="{{ e.key }}" checked> {{ e.number }} · {{ e.vendor }}</label>{% endfor %}</div>
     <button class="btn" type="submit" style="grid-column:1/-1;padding:10px">Create link</button>
@@ -43,7 +45,7 @@
   <ul class="list" style="margin-top:10px">
     {% for x in testers %}
     <li>{{ x['name'] or 'tester' }} · {{ x['used'] }} / {{ x['max_checks'] }} checks · until {{ kuwait_time(x['expires_at']) }} ·
-      <span class="muted">{{ x['engines'].replace(',', ' + ') if x['engines'] else 'all engines' }}</span> ·
+      <span class="muted">{{ x['engines'].replace(',', ' + ') if x['engines'] else 'all engines' }}{% if x['per_person'] %} · {{ x['per_person'] }} per person{% endif %}</span> ·
       {% if x['live'] %}<span class="v-real">active</span>
         <div style="margin:6px 0"><input readonly value="{{ base }}/t/{{ x['token'] }}" style="width:100%;padding:8px" onclick="this.select()"></div>
         <form method="post" action="/admin/testers/{{ x['id'] }}/revoke" style="display:inline">

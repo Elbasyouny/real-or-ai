@@ -161,7 +161,8 @@ NEW_COLUMNS = {
     "requests": {"confidence": "TEXT", "frame_scores": "TEXT", "stage": "TEXT",
                  "meta": "TEXT", "tester_id": "INTEGER"},
     "users": {"accepted_at": "TEXT", "accepted_version": "TEXT"},
-    "testers": {"engines": "TEXT"},   # comma list of engine keys; empty = every engine
+    "testers": {"engines": "TEXT",    # comma list of engine keys; empty = every engine
+                "per_person": "INTEGER"},  # a group link: max checks for each person (browser)
 }
 
 
@@ -486,14 +487,16 @@ def engine_results_for(request_ids: list[int]) -> dict[int, list]:
 
 # ---------- tester links ----------
 
-def add_tester(name: str, hours: int, max_checks: int, engines: list[str] | None = None) -> str:
+def add_tester(name: str, hours: int, max_checks: int, engines: list[str] | None = None,
+               per_person: int | None = None) -> str:
     import secrets
     token = secrets.token_urlsafe(16)
     now = now_utc()
     with connect() as c:
-        c.execute("INSERT INTO testers(token, name, created_at, expires_at, max_checks, engines) VALUES (?,?,?,?,?,?)",
+        c.execute("INSERT INTO testers(token, name, created_at, expires_at, max_checks, engines, per_person) "
+                  "VALUES (?,?,?,?,?,?,?)",
                   (token, name or None, now.isoformat(), (now + timedelta(hours=hours)).isoformat(), max_checks,
-                   ",".join(engines) if engines else None))
+                   ",".join(engines) if engines else None, per_person or None))
     return token
 
 
@@ -503,15 +506,20 @@ def tester_checks_used(tester_id: int) -> int:
                          (tester_id,)).fetchone()[0]
 
 
-def active_tester(token: str) -> dict | None:
-    """The tester link if it is still valid (not expired, not revoked, checks left), else None."""
+def active_tester(token: str, user_id: str | None = None) -> dict | None:
+    """The tester link if it is still valid (not expired, not revoked, checks left), else None.
+    For a group link, also this person's own checks left."""
     if not token:
         return None
     with connect() as c:
         row = c.execute("SELECT * FROM testers WHERE token=?", (token,)).fetchone()
-    if not row or row["revoked"] or datetime.fromisoformat(row["expires_at"]) <= now_utc():
-        return None
-    left = row["max_checks"] - tester_checks_used(row["id"])
+        if not row or row["revoked"] or datetime.fromisoformat(row["expires_at"]) <= now_utc():
+            return None
+        left = row["max_checks"] - tester_checks_used(row["id"])
+        if row["per_person"] and user_id:
+            mine = c.execute("SELECT COUNT(*) FROM requests WHERE tester_id=? AND user_id=? "
+                             "AND status IN ('processing','done')", (row["id"], user_id)).fetchone()[0]
+            left = min(left, row["per_person"] - mine)
     return {**dict(row), "left": left} if left > 0 else None
 
 

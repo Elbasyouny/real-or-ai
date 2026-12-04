@@ -621,3 +621,26 @@ def test_tester_link_limited_to_some_engines(client, monkeypatch):
     assert runs == [{"sightengine", "pangram"}]
     assert [e.vendor for e in engines.for_check("image", True, {"sightengine", "pangram"})] == ["Sightengine", "Pangram"]
     assert engines.for_check("audio", True, {"sightengine", "pangram"}) == []
+
+
+def test_group_link_has_a_limit_per_person(client, monkeypatch):
+    monkeypatch.setattr("app.worker.process", lambda *a, **kw: None)
+    token = db.add_tester("group", hours=24, max_checks=60, per_person=2)
+    people = []
+    for _ in range(2):
+        p = TestClient(app)
+        p.post("/accept", data={"agree": "1", "lang": "en"})
+        p.get(f"/t/{token}")
+        people.append(p)
+    a, b = people
+    assert "2 test checks left" in a.get("/?lang=en").text
+    for _ in range(2):
+        a.post("/check", data={"text": TEXT, "lang": "en"}, follow_redirects=False)
+    assert "Tester mode" not in a.get("/?lang=en").text       # A used their 2: a normal visitor again
+    assert "2 test checks left" in b.get("/?lang=en").text    # B still has their own 2
+    # the admin form accepts an empty per-person box
+    page = client.get("/admin", auth=ADMIN).text
+    csrf = page.split('name="csrf" value="')[1].split('"')[0]
+    r = client.post("/admin/testers", auth=ADMIN, data={"csrf": csrf, "name": "x", "hours": "24", "checks": "5",
+                                                        "per_person": ""}, follow_redirects=False)
+    assert r.status_code == 303 and db.list_testers()[0]["per_person"] is None
